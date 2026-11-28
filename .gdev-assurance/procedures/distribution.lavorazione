@@ -1,0 +1,19 @@
+{
+  "versione": 1,
+  "passi": [
+    {
+      "azione": "progetto-test-python",
+      "argomenti": {
+        "file": "test/gdev-distribution-runner-test.py",
+        "argomenti": "[]"
+      }
+    },
+    {
+      "azione": "progetto-test-python",
+      "argomenti": {
+        "file": "test/gdev-distribution-test.py",
+        "argomenti": "[]"
+      }
+    }
+  ]
+}

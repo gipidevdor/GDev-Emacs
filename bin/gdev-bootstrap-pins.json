@@ -1,0 +1,15 @@
+{
+  "quicklisp": {
+    "client_version": "2021-02-13",
+    "dist": {
+      "sha256": "fc436eb7582c8b69f2ec87d77bdaa4087502328dec09f21c576d78fac8bf5e15",
+      "url": "https://beta.quicklisp.org/dist/quicklisp/2026-01-01/distinfo.txt"
+    },
+    "dist_version": "2026-01-01",
+    "installer": {
+      "sha256": "4a7a5c2aebe0716417047854267397e24a44d0cce096127411e9ce9ccfeb2c17",
+      "url": "https://beta.quicklisp.org/quicklisp.lisp"
+    }
+  },
+  "schema_version": 1
+}

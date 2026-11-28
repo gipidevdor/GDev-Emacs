@@ -1,0 +1,259 @@
+#!/bin/sh
+# gdev-bootstrap-macos: prepara GDev-Emacs su un Mac, da zero a pronto.
+# Copyright (C) 2026 Giacomo Picchiarelli
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Ogni passo prima controlla, poi fa solo ciò che manca: rieseguire lo script
+# di preparazione (bootstrap) è sicuro, e così un Mac nuovo si mette in pari.
+#
+#   1. Command Line Tools e Homebrew presenti
+#   2. Pacchetti Homebrew del Brewfile (Emacs, strumenti, caratteri)
+#   3. Moduli Perl del cpanfile, nel perl attivo
+#   4. Quicklisp e la HyperSpec locale (offline), per SBCL; il carattere SF Mono
+#   5. ~/.config/emacs -> questa copia di lavoro, ~/.local/bin/gdev -> bin/gdev
+#   6. gdev install: configurazione privata, ambiente, pacchetti, grammatiche
+#
+# Opzioni: --skip-brew --skip-perl --skip-lisp --no-launch --locked FILE
+# --locked verifica prima degli effetti il profilo già installato e completo;
+# non risolve né aggiorna pacchetti. Vedi docs/toolchain-lock.md.
+#
+# Nessun segreto viene letto o scritto: le chiavi API vanno a mano nel
+# Portachiavi (Keychain); le istruzioni sono alla fine dei messaggi.
+
+set -eu
+
+root=$(cd "$(dirname "$0")/.." && pwd -P)
+skip_brew=no
+skip_perl=no
+skip_lisp=no
+launch=yes
+locked=
+while [ "$#" -gt 0 ]; do
+    argument=$1
+    case $argument in
+        --skip-brew) skip_brew=yes ;;
+        --skip-perl) skip_perl=yes ;;
+        --skip-lisp) skip_lisp=yes ;;
+        --no-launch) launch=no ;;
+        --locked)
+            [ "$#" -ge 2 ] || { echo "--locked richiede un file" >&2; exit 2; }
+            [ -n "$2" ] || { echo "--locked richiede un file non vuoto" >&2; exit 2; }
+            locked=$2
+            shift
+            ;;
+        -h | --help)
+            sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
+            exit 0
+            ;;
+        *)
+            echo "Opzione sconosciuta: $argument (vedi --help)" >&2
+            exit 2
+            ;;
+    esac
+    shift
+done
+
+step() { printf '\n\033[1m▸ %s\033[0m\n' "$1"; }
+note() { printf '  %s\n' "$1"; }
+fail() {
+    printf '  \033[31m%s\033[0m\n' "$1" >&2
+    exit 1
+}
+
+[ "$(uname -s)" = Darwin ] || fail "Questo script è per macOS."
+
+# 1. Prerequisiti -------------------------------------------------------------
+
+step "Prerequisiti"
+if xcode-select -p >/dev/null 2>&1; then
+    note "Command Line Tools: $(xcode-select -p)"
+else
+    fail "Installa prima i Command Line Tools: xcode-select --install"
+fi
+if ! command -v brew >/dev/null 2>&1; then
+    for prefix in /opt/homebrew /usr/local; do
+        [ -x "$prefix/bin/brew" ] && eval "$("$prefix/bin/brew" shellenv)" && break
+    done
+fi
+command -v brew >/dev/null 2>&1 ||
+    fail "Installa prima Homebrew (https://brew.sh), poi riesegui questo script."
+note "Homebrew: $(brew --prefix)"
+
+if [ -n "$locked" ]; then
+    step "Verifica del profilo bloccato"
+    python3 "$root/bin/gdev-toolchain-lock.py" verify "$locked" --root "$root" --require-complete ||
+        fail "Profilo diverso o incompleto: nessuna installazione o collegamento eseguito."
+    skip_brew=yes
+    skip_perl=yes
+    skip_lisp=yes
+fi
+
+# 2. Pacchetti Homebrew -------------------------------------------------------
+
+step "Pacchetti Homebrew (Brewfile)"
+if [ $skip_brew = yes ]; then
+    note "saltato"
+elif brew bundle check --file="$root/Brewfile" >/dev/null 2>&1; then
+    note "tutti installati"
+else
+    brew bundle --file="$root/Brewfile"
+fi
+
+# 3. Moduli Perl --------------------------------------------------------------
+
+step "Moduli Perl (cpanfile)"
+if [ $skip_perl = yes ]; then
+    note "saltato"
+elif ! command -v cpanm >/dev/null 2>&1; then
+    note "cpanm non trovato: brew install cpanminus, poi riesegui lo script"
+elif python3 "$root/bin/gdev-toolchain-lock.py" check-perl "$root/cpanfile" --root "$root" >/dev/null 2>&1; then
+    note "tutti installati per $(command -v perl)"
+else
+    note "installazione in $(command -v perl)"
+    (cd "$root" && cpanm --notest --installdeps .)
+    python3 "$root/bin/gdev-toolchain-lock.py" check-perl "$root/cpanfile" --root "$root"
+fi
+
+# 4. Common Lisp: Quicklisp e la HyperSpec ------------------------------------
+
+step "Quicklisp e HyperSpec (SBCL)"
+if [ $skip_lisp = yes ]; then
+    note "saltato"
+elif ! command -v sbcl >/dev/null 2>&1; then
+    note "sbcl non trovato: brew install sbcl, poi riesegui lo script"
+elif [ -d "$HOME/quicklisp/dists/quicklisp/software" ] &&
+    ls -d "$HOME"/quicklisp/dists/quicklisp/software/clhs-* >/dev/null 2>&1; then
+    python3 "$root/bin/gdev-toolchain-lock.py" check-quicklisp "$HOME/quicklisp" --root "$root"
+    note "già installati in ~/quicklisp"
+else
+    installer_directory=$(mktemp -d)
+    trap 'rm -rf "$installer_directory"' EXIT
+    installer=$installer_directory/quicklisp.lisp
+    if [ ! -f "$HOME/quicklisp/setup.lisp" ]; then
+        note "scaricamento e verifica SHA256 dell'installatore e del rilascio Quicklisp"
+        python3 "$root/bin/gdev-toolchain-lock.py" fetch-quicklisp "$installer_directory" --root "$root"
+        quicklisp_client=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["quicklisp"]["client_version"])' "$root/bin/gdev-bootstrap-pins.json")
+        quicklisp_dist=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["quicklisp"]["dist"]["url"])' "$root/bin/gdev-bootstrap-pins.json")
+        # Il client Quicklisp gestisce HTTP; il descrittore HTTPS è già stato
+        # verificato sopra. Il lock successivo attesta i contenuti installati.
+        quicklisp_dist_http=$(printf '%s' "$quicklisp_dist" | sed 's|^https:|http:|')
+        sbcl --non-interactive --load "$installer" \
+            --eval "(quicklisp-quickstart:install :client-version \"$quicklisp_client\" :dist-url \"$quicklisp_dist_http\")" >/dev/null
+    fi
+    python3 "$root/bin/gdev-toolchain-lock.py" check-quicklisp "$HOME/quicklisp" --root "$root"
+    sbcl --non-interactive --load "$HOME/quicklisp/setup.lisp" \
+        --eval '(ql:quickload "clhs" :silent t)' >/dev/null
+    note "Quicklisp installato in ~/quicklisp, con la HyperSpec locale (offline)"
+    rm -rf "$installer_directory"
+    trap - EXIT
+fi
+
+# 4b. SF Mono -------------------------------------------------------------------
+
+# SF Mono è incluso in macOS dentro Terminale, ma non è installato per le
+# altre app: una copia nella cartella dei caratteri dell'utente basta, senza
+# password di amministratore.
+step "Carattere SF Mono"
+sf_source=/System/Applications/Utilities/Terminal.app/Contents/Resources/Fonts
+if ls "$HOME"/Library/Fonts/SF-Mono-Regular.otf >/dev/null 2>&1; then
+    note "già disponibile"
+elif [ -d "$sf_source" ]; then
+    mkdir -p "$HOME/Library/Fonts"
+    cp "$sf_source"/SF-Mono-*.otf "$HOME/Library/Fonts/"
+    note "copiato da Terminale in ~/Library/Fonts"
+else
+    note "non trovato in Terminale: GDev-Emacs userà Menlo"
+fi
+
+# 5. Collegamenti -------------------------------------------------------------
+
+step "Collegamenti"
+config_home=${XDG_CONFIG_HOME:-$HOME/.config}
+mkdir -p "$config_home" "$HOME/.local/bin"
+if [ -L "$config_home/emacs" ] && [ -d "$config_home/emacs" ] && [ "$(cd "$config_home/emacs" && pwd -P)" = "$root" ]; then
+    note "$config_home/emacs -> $root"
+elif [ -e "$config_home/emacs" ] || [ -L "$config_home/emacs" ]; then
+    note "$config_home/emacs esistente conservato; usa l'ingresso grafico GDev-Emacs dedicato"
+else
+    ln -s "$root" "$config_home/emacs"
+    note "collegato $config_home/emacs -> $root"
+fi
+for shadow in "$HOME/.emacs" "$HOME/.emacs.el" "$HOME/.emacs.d"; do
+    [ -e "$shadow" ] && note "$shadow verrà conservato nel backup dell'ingresso Emacs"
+done
+cli_link=$HOME/.local/bin/gdev
+if [ -L "$cli_link" ] && [ "$cli_link" -ef "$root/bin/gdev" ]; then
+    note "$cli_link -> $root/bin/gdev"
+elif [ -e "$cli_link" ] || [ -L "$cli_link" ]; then
+    note "$cli_link esistente conservato; da terminale usa \"$root/bin/gdev\""
+else
+    # Senza -f: anche una destinazione creata nel frattempo resta intatta.
+    ln -s "$root/bin/gdev" "$cli_link"
+    note "collegato $cli_link -> $root/bin/gdev"
+fi
+# Stesso collegamento stabile per gli agenti aperti in progetti esterni.
+mcp_link=$HOME/.local/bin/gdev-mcp
+if [ -L "$mcp_link" ] && [ "$mcp_link" -ef "$root/bin/gdev-mcp" ]; then
+    note "$mcp_link -> $root/bin/gdev-mcp"
+elif [ -e "$mcp_link" ] || [ -L "$mcp_link" ]; then
+    note "$mcp_link esistente conservato"
+else
+    ln -s "$root/bin/gdev-mcp" "$mcp_link"
+fi
+case ":$PATH:" in
+    *":$HOME/.local/bin:"*) ;;
+    *) note "aggiungi ~/.local/bin al PATH nel profilo della shell per usare gdev ovunque" ;;
+esac
+
+# 6. GDev-Emacs ---------------------------------------------------------------
+
+step "GDev-Emacs"
+if ! "$root/bin/gdev" install; then
+    echo "Installazione GDev-Emacs non completata. Correggi l’errore indicato e ripeti il comando." >&2
+    exit 1
+fi
+
+cat <<'EOF'
+
+Installazione completata. Anche l'icona Emacs ordinaria apre GDev.
+L'ingresso dedicato GDev-Emacs.app è in ~/Applications (oppure
+GDEV_APPLICATIONS_DIR). Puoi aggiungere entrambe le icone al Dock.
+Da terminale usa gdev emacs: seleziona esplicitamente questa distribuzione.
+
+I segreti non vanno mai nei file.  Salva ciascuno, una volta sola, nel
+Portachiavi (Keychain):
+
+  Claude (C-c a):   security add-internet-password -a apikey -s api.anthropic.com -w
+  Forge (GitHub):   security add-internet-password -a "UTENTE^forge" -s api.github.com -w
+
+L'opzione -w senza valore chiede il segreto senza mostrarlo.
+Claude Code (C-c a c) usa un proprio accesso: esegui `claude' una volta in un
+terminale.
+EOF
+
+if [ "$launch" = no ]; then
+    note "Avvio non richiesto (--no-launch): la finestra GDev non è stata verificata."
+    exit 0
+fi
+
+step "Primo avvio di GDev"
+startup_directory=$(mktemp -d)
+note "Attendo il riscontro dell'interfaccia dalla nuova istanza..."
+GDEV_STARTUP_CHECK_DIR="$startup_directory" GDEV_STARTUP_REQUIRE_WORKBENCH=1 \
+    GDEV_STARTUP_REQUIRE_GRAPHICAL=1 nohup "$root/bin/gdev" emacs >"$startup_directory/emacs.log" 2>&1 </dev/null &
+startup_pid=$!
+remaining=90
+while [ ! -f "$startup_directory/status" ] && [ "$remaining" -gt 0 ]; do
+    kill -0 "$startup_pid" 2>/dev/null || break
+    sleep 1
+    remaining=$((remaining - 1))
+done
+if [ -f "$startup_directory/status" ] && [ "$(cat "$startup_directory/status")" = ready ]; then
+    cat "$startup_directory/result.json"
+    rm -rf "$startup_directory"
+    note "GDev avviato e interfaccia verificata da questa copia di lavoro."
+else
+    [ ! -f "$startup_directory/result.json" ] || cat "$startup_directory/result.json" >&2
+    tail -n 30 "$startup_directory/emacs.log" >&2
+    fail "Avvio GDev non verificato. Riscontro in $startup_directory. Controlla la finestra Emacs e *Warnings*."
+fi
