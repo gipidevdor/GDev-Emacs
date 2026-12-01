@@ -765,11 +765,15 @@ un'integrazione dedicata.
    `C-c p y` sceglie il tipo di compilazione. Con un preset, GDev prepara
    l'albero separato `build-gdev/PRESET/TIPO` conservando gli strumenti
    selezionati dal preset. `C-u S-F7` torna all'albero del preset.
-   Nei progetti con Makefile, `C-c l b` genera `compile_commands.json` con Bear.
+   clangd usa `compile_commands.json` nell'albero CMake attivo. Dopo aver
+   cambiato albero, `C-c c s` ricalcola il comando con cui avviare il server.
+   Nei progetti con Makefile, `C-c l b` aggiorna `compile_commands.json`
+   con Bear e conserva le voci dei sorgenti che Make lascia già compilati.
 3. **Modifica assistita da clangd.** Il server si avvia automaticamente e offre
    completamento e segnalazioni. `M-.` va alla definizione, `C-c c r` rinomina
    un simbolo e `C-c c a` mostra le azioni sul codice. `C-c c j` passa dal sorgente
    all'intestazione e viceversa. `C-c t h` attiva i suggerimenti in linea.
+   `C-.`, il menu contestuale e **Comandi** offrono le azioni sul simbolo.
 4. **Prova con `F6` o esegui con `C-F5`.** Per CMake, la vista **Test** usa
    lo stesso albero di compilazione e mostra gli esiti di CTest. Puoi eseguire
    un test, tutti o solo i falliti e aprire il relativo output. Quando avvii
@@ -827,11 +831,15 @@ o dal sistema.
 - `C-c P P` profila con Devel::NYTProf e apre il rapporto. `C-c P c` misura la copertura
   con Devel::Cover.
 - `C-c c k` mostra perldoc per la parola sotto il cursore.
+- `C-.`, il menu contestuale e **Comandi** offrono definizione, riferimenti
+  e documentazione sul simbolo. Le azioni LSP aggiuntive dipendono dal server.
 
 ## Common Lisp
 
 `C-c o r` avvia l'interprete interattivo SBCL con SLY. `C-c C-c` compila la forma
-sotto il cursore e `C-c C-k` compila il file. In caso di errore, SLY mostra
+sotto il cursore e `C-c C-k` compila il file. `C-c c e` valuta la selezione
+oppure la sola forma di primo livello al cursore nella sessione attiva.
+In caso di errore, SLY mostra
 le opzioni per riprendere l'esecuzione e permette di ispezionare la pila delle chiamate.
 `C-c l p` e `C-c l P` profilano la forma prima del cursore con sb-sprof, rispettivamente
 per CPU e allocazioni. `C-c l t` ne misura la durata. `C-c c k` apre la HyperSpec

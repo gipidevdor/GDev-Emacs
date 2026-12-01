@@ -1,4 +1,4 @@
-<!-- Generato da GDev; non modificare. Fonti sha256:da8c24533c2bedf47e9771c48078d39dfbe95b83e3d5de8b7fe5183f043028a7 -->
+<!-- Generato da GDev; non modificare. Fonti sha256:7eaf9db123f357f2185b348b14dd54d3700e40170d83b39aca1262674ff15c2a -->
 
 # GDev-Emacs
 
@@ -35,7 +35,7 @@ Stato della definizione: DEFINED. Approvazione umana: NOT_VERIFIED. Nessuna cert
 | GDEV-P15 | Comandi scritti e vocali condividono grammatica e catalogo; sequenze incomplete non applicano effetti parziali. La lettura usa voci di sistema. Risposte superate, cambi di documento e arresti non scrivono altrove e rilasciano l'audio. Il riconoscimento è disattivato per impostazione iniziale; solo l'attivazione esplicita prepara modello e strumenti. Download riprendibile, dimensione, SHA-256, origine e licenza sono verificati. Le prove acustiche reali restano distinte dalle simulazioni senza microfono. | test | GDEV-VERIFY |
 | GDEV-P16 | Fonti modificate, aggiunte, rimosse o esterne e record duplicati producono una diagnosi riproducibile. | test | GDEV-AGENT-PROJECT |
 | GDEV-P17 | Argv senza shell, radici omonime distinte, ripresa nativa e arresto limitato al progetto corrente. | test | GDEV-AGENT-PROJECT |
-| GDEV-P18 | Una versione diversa è rifiutata prima di modificare il documento; clangd riceve il database selezionato quando esiste. | test | GDEV-AGENT-PROJECT |
+| GDEV-P18 | Una versione diversa è rifiutata prima delle modifiche. clangd e disassemblato ricevono il database dell'albero attivo. I comandi per i preset pubblici o locali conservano parallelismo e opzioni CTest. | test | GDEV-AGENT-PROJECT |
 | GDEV-Q09 | Banco reale entro tutti i budget; preparazione della cache pubblica di attivazione, del supporto nativo e verifica delle cache hanno durata esplicita. Sul banco Mac dedicato identificato nel rapporto, cache verificata: init <=3 s e primo ridisegno Emacs completato <=5 s; secondo avvio stessa cache <=3 s. Il tempo della successiva validazione AUTO è registrato separatamente e non sostituisce il ridisegno. Le fasi diagnostiche opzionali usano lo stesso riferimento temporale di before-init-time, senza riscrivere i tempi soggetti a soglia. La CI GitHub condivisa esegue gli stessi controlli funzionali e riporta tempi e violazioni senza qualificare le prestazioni; la qualificazione stretta resta predefinita e obbligatoria nella procedura formale. Il primo caricamento non preparato resta una misura separata del loader di sistema. | test | GDEV-VERIFY |
 | GDEV-Q10 | Tutti i controlli obbligatori della copia isolata passano; rapporto con impronta sorgenti, tempi e perimetro, senza attribuire copertura globale. La modalità ci-functional della CI condivisa conserva tutti i controlli funzionali e i quattro avvii GUI, con tempi e violazioni dichiarati; FUNCTIONAL_PASSED e performance_qualified falso non sostituiscono il successo della qualificazione stretta sul banco dedicato. | test | GDEV-VERIFY |
 | GDEV-P19 | Righe complete, residui, frammentazione e filtri rientranti rispettano lo stesso limite per richiesta. | test | GDEV-VERIFY |
@@ -72,7 +72,7 @@ I campi dovuti sono compilati. Questo non attesta l'esecuzione delle verifiche.
 | .gdev-assurance/procedures/reliability.lavorazione | a27c887bb8a0d031ceec8aad16d599de819bcef8c7d46d81cb59f144d12cd87d |
 | .gdev-assurance/procedures/report.lavorazione | 94e25f7ca453bd2e3ab0d8c521ee5533cbd9e61091b94182e1f19809586996ef |
 | .gdev-assurance/procedures/verify.lavorazione | bf32cbe2d2dadf344adeaf4618449a7af7fea78056d296f3e369ec9b0e5990a8 |
-| .gdev-assurance/project.eld | f7e184fb630b3d235eb3f53a8106b83298b091b1dd29cde1e8a38a1253d6ebb9 |
+| .gdev-assurance/project.eld | bdd79d2d6c72b1e74c244b51ef9cdf79a14340e11fc119ae560679099a6268c3 |
 | .gdev-assurance/self-check.eld | cbedc3b3cb1854e9c4658a628e9c428bc19bfc3151607957407ea7a065519512 |
 | .gdev-assurance/snippets/configuration.tmpl | 4c215718ce36097f4c0babfd4b6953f76e4548a2d72a34e2a738182874ffc495 |
 | .gdev-assurance/snippets/documentation.tmpl | e7dad1613b67b1be991a666e5b111e9a6b1a0f318129143d491f1d2d09522695 |
@@ -107,7 +107,7 @@ I campi dovuti sono compilati. Questo non attesta l'esecuzione delle verifiche.
 | docs/algoritmi-e-visualizzazione.md | 40b38a4e89a13db4c3cf8b8935274ef74ea66e8f9db24f928755874933c32bbd |
 | docs/architettura.md | 1dc833eb9ef185f1924b1f9221a23244daf4656693822897188280dde86d3d53 |
 | docs/assicurazione/standard/indici-fonti.json | fe79879f1fac46479adef672e8407d0b41fded47c0d888d51549d8432d373446 |
-| docs/operazioni-progetto.md | f6e53676bd599152c065afbd2c2882de90c566017b005cf6e0ed45cfa1d31212 |
+| docs/operazioni-progetto.md | 52378b7e6e390308ef87d4d5842c7617af616f6a1a8271ec312282bb855b5739 |
 | docs/voce.md | 1de9e3de9d717d7c1e25881de68196fad1fc6325976cf8f565901e9ff3dedc85 |
 | early-init.el | 6537e139ff44abe0952b63d8f645e24486aeadf757c6a169d146311e8a09a829 |
 | init.el | 840a40c3dcdb631f1ce535564d2d22baf69ab468f0f82b113853b6e92a900cba |
@@ -122,7 +122,7 @@ I campi dovuti sono compilati. Questo non attesta l'esecuzione delle verifiche.
 | lisp/gdev-capability.el | aeee58454258091d21b8ed49c37b25195cf97bb79f88eec3159caf89b83689ba |
 | lisp/gdev-cli.el | d94c959d7afaabdfa8a301aa3730b1a54309755d6f9ce5adcf5c20f4ad0602a4 |
 | lisp/gdev-codex.el | 03aad6902fa026f852d85f81ef94d906c5cc06f8aae0cb1acd2aa8b17e494983 |
-| lisp/gdev-commands.el | 6b13d667c4ce11e07d029623455f0b25b784556776c529c78c337b98e2b91f2e |
+| lisp/gdev-commands.el | 18d6ab74fd864b1289488515245e4cc267d5a17737ee17169b321546351a3468 |
 | lisp/gdev-compilation.el | 59c428c3b74438e5380336e98ef14c07cd16f26110322886b63c47ad73913cd3 |
 | lisp/gdev-core.el | a436ca4209611578a57a4b8954db963cdfe37b995d4c6aa51aee83b769d8d545 |
 | lisp/gdev-custom-db.el | 2b14e9553a8c0f91d9729a79e488e4c1280a351e94966a8f3132efc934f1b88e |
@@ -134,12 +134,12 @@ I campi dovuti sono compilati. Questo non attesta l'esecuzione delle verifiche.
 | lisp/gdev-flymake.el | 0ac03acd18684420bbcae669324c73db0b1087e8612abf2693cfded54551a0e5 |
 | lisp/gdev-formal.el | ac02087c8f5eecf7bcfcf5686500410438a2b4d98a290769e7df814ead0bdd6d |
 | lisp/gdev-graph.el | 6c2d6348c545020ee07d5324dcb1310d77da782989464b5d1d40e8f97bdef6fd |
-| lisp/gdev-handlers.el | 54cd9cf409d74985c6006e23df2b8f4a4b4fa3b657798f12d7aca2a6bf540d01 |
+| lisp/gdev-handlers.el | 9df28fb7d00fa63d3f0b2be251b5f2562f80262fa935c0f9bf3a443a6d6aa145 |
 | lisp/gdev-install.el | 9d6a3a60e5c7288ecb360c40285f4f4ebd36d3c07c8967eddd38c5fb4e18d4db |
 | lisp/gdev-keys.el | 114d7777f9f291b030177a1ab917dfc170ad605608210db84349f3ff70cab72a |
 | lisp/gdev-language-modes.el | ef6697764721789f2cccb5a301291756ff1b1ee56089ab78f82c1762433c9737 |
 | lisp/gdev-launch.el | ea08d3ea9ba59933fbdba5c0da8242de137bc795fd4858282ad62526fc678c4f |
-| lisp/gdev-lib.el | 5b4daee204ebca2c75dcc3cecdd10fb313c47863876cd4db8b961c6d1bfea92f |
+| lisp/gdev-lib.el | 1321f650ddedc6a07d3cf232cf5c7b3a4f652d73d44a08a8bd3084e43d77c75c |
 | lisp/gdev-mcp-server.el | 274fb33e0cca3ccb879f4c8f9032fcbfd9b2bcac68871a248192c2db6ff9feca |
 | lisp/gdev-modules.el | 1f6c1e852f8953d889f0f28a1c90614855c4731e04382f57ca7ef1c4bd36f203 |
 | lisp/gdev-native-check.el | 418647544e4d91d00bdc9124c62816906ddaee30c84a51fdec58d67386f64d80 |
@@ -170,27 +170,31 @@ I campi dovuti sono compilati. Questo non attesta l'esecuzione delle verifiche.
 | lisp/gdev-workspace-state.el | 51814b04bc20efc7661665d9b8fbe1bc323f5e869ced81740c2166a47b513ab1 |
 | lisp/gdev-workspaces.el | 897b21ce6cc65a46fada3c900a3a23729cb193513c672c333024851a366c8b29 |
 | lisp/gdev-xcode.el | 5beac6118853cfa26bc476d5107aea8e87221602772704ec23c8794b31db1a1a |
+| modules/completion/vertico/config.el | 7a7b1e5777e3d0f4396b7ac8178907e6ee21820348f2a36177c669c4a2224301 |
 | modules/config/default/config.el | 0ace7b67a0ddac4933a06e1d456c3fe6a9df671f833a710de3535059fc6d7241 |
 | modules/emacs/ibuffer/config.el | 1850b66d2cd7e635d30dbf8233d2952b05afaffc36f18a79279b056048f96b2f |
-| modules/lang/cc/config.el | 382c9c1385d0f97cb5ad7dafc647d24f88c681e0546932a16d408c82a1c47ece |
+| modules/lang/cc/config.el | 4e580721b3243176d9a3cc37587ca7d5e17758b22019a30f7e79ed0462b2a12d |
+| modules/lang/common-lisp/config.el | f27312ef899c9c7de9b72f236fa441bacdcfd0e2aef82e4b692811efeca0f014 |
 | modules/lang/data/config.el | 40a6d93390dd7190fce598592c82c4a00b31688226850ac2ba72d21054133f25 |
 | modules/lang/javascript/config.el | ed23ef532d94b43c6536b5f4512318f905e1c0588e11d62605981555814f65d5 |
-| modules/lang/perl/config.el | 815d294aa293cd8e481c88ee44f72af2be2a7ce08bb44f3d1dd246638b07d258 |
+| modules/lang/perl/config.el | 59bdd66e7ad87569a078fb2b7174f2e26008cc99e1a3bdc9a3fdc1f87505282b |
 | modules/lang/python/config.el | b456ae00d0326ce30e594552ae64ffffc7e61baba91f753c4e8d75cbb12ec10a |
 | modules/lang/swift/config.el | 459629313911aef6008b33b93782c26c0a0e3d4e77986cc9dd14ac4222064b6e |
 | modules/tools/agent/config.el | c9fb47adcf6fffe522117782f892515c5dbcb1e9e3fe719865156764d3e9e048 |
-| modules/tools/build/config.el | 1a4bcf38a7bb2defb99d25d4ac3210efa7f32d6afb0e0eee28a99ca7d98cdbbf |
+| modules/tools/build/config.el | 667a0ada97513bdd82bbfa2f68bd19b32f68d21b14e2a058b525c82563f2f068 |
 | modules/tools/build/gdev-make.el | 6ae2078fb6628c42892ffcfaf322c797b8077cfbb4beee78ec6b87346e6de40f |
 | modules/tools/build/gdev-mise.el | bdbe85a0ab7aee703d0b8e4fe267023ceec7b2b3130d9302dc82a348dbcbfdbb |
 | modules/tools/build/gdev-project-control.el | 7fd7e13c6fdb40258bc475955ed7e2daade2e9228a8545340ff7835c39f03305 |
+| modules/tools/eval/config.el | 39d7259cd14896be2f37473fc39e7586028f6fdb0e6fe17d7dd766ef2101fa9c |
 | modules/tools/jupyter/config.el | 8ad0df62fc0d5f1e71d863292e3594a3ebc46dc7d710f317f7bcaee68e67c317 |
 | modules/tools/lsp/gdev-lsp-refactor.el | 35ddb1524a307d6d0a5877d48c5a72fd5022a3db623420ddc60fe849d34d6253 |
 | modules/ui/sidebar/config.el | 35bd8b57504afde0a4d7e510027ece7262a0f8fa8230a63258aabfe7ba08d08c |
 | modules/ui/workbench/gdev-activity.el | ef359d2aaf7307c530588d493eb3677652276a19d7015714600fb776eac9dbd6 |
 | modules/ui/workbench/gdev-assurance-workbench.el | d64c698b48acb3012b22bc1a73d30b7d603593df292463153f23b8660402696a |
-| modules/ui/workbench/gdev-command-sidebar.el | e9a3d96f90845929b4b8425ba3d1abb08ece00ad47a616c95f40a6caee937bf8 |
-| modules/ui/workbench/gdev-context.el | 72f13fb8e1278afc169208768e39318c12e77a744dda2d9a92de35fc682b8cbf |
+| modules/ui/workbench/gdev-command-sidebar.el | 6d24ac676e80a3b3f5e77c10bd3500206cb00032e1248a3f2d7924b454903c57 |
+| modules/ui/workbench/gdev-context.el | d38ba64b00a854b62ad02dbd8e7104071ae1008d4bdf435050e4de863959fa4b |
 | modules/ui/workbench/gdev-lavorazione.el | f395d5e7c6eea6020ff34e59c6a6cfa700935bd94ddcf2a2ff54e2c366eaf2dd |
+| modules/ui/workbench/gdev-layout.el | d86f02f1fcf09ec38a360a628b7c4ce7e38f172a1d14c533f2e86e943d9f7d1d |
 | modules/ui/workbench/gdev-menu.el | 62c6331bd4f1b6a7821442f751d8a99ab55c7e63ef3b60538f9137ba4dc0edf2 |
 | modules/ui/workbench/gdev-minimap.el | 4129141375e12e454a93c01332e66367ff3a2a2dcc801573edad4ae4cdb04add |
 | modules/ui/workbench/gdev-preferences.el | c3b02b2d75ce4811812349c5f62f15a5fb9762fbcfefa740b2f45dae6cd4e2c0 |
@@ -205,6 +209,7 @@ I campi dovuti sono compilati. Questo non attesta l'esecuzione delle verifiche.
 | test/behavior/voice.feature | d7a30f5878f0c25bd9c51ba0cb2b1f07aa60f5160843ce55d171b886fef88e22 |
 | test/gdev-assurance-git-test.py | 28d57673391000f003eeb1bb13d5227e1b105a231ffe40bb255900a3ab5ea341 |
 | test/gdev-codex-test.el | d344fbf790d9820421ef2cc4ad3adf349a0f6149396e2ea7d8f1118d1057cdf0 |
+| test/gdev-command-sidebar-test.el | 1bc756cdb45aa9061c6498b8b8ae27e7f21e40829c65a531365f83946b58b4a6 |
 | test/gdev-core-paths-test.el | c3ddd47295f098f7c0ca57e72ecce4ab940f795b4c6f4133f6bff4e89de59f3d |
 | test/gdev-coverage.el | 03d99186c22db35a61476cd8ae17ce2ed80ecdc5491c1105315823c482602f8e |
 | test/gdev-distribution-runner-test.py | 523b50507088936f3c633c0f0f6abe67b7cfe95740ccce356069358c0c2bfb10 |
@@ -220,13 +225,15 @@ I campi dovuti sono compilati. Questo non attesta l'esecuzione delle verifiche.
 | test/gdev-operational-recovery-test.el | 56466b9d0f4ec067e46e9565d7d09986e563e76cdf8ed94ac6aa98b76d55a5d5 |
 | test/gdev-project-bdd-test.el | f0f1dce3bbe3537c2dd782d2ee89f6fb007b363660d06026acdb2408f5780ba6 |
 | test/gdev-project-catalog-test.el | c00da6dc9f14ca13085e406da26dd427055abe9a14115e22acf85d220f5eb628 |
-| test/gdev-project-native-tools-test.el | 679d1ad91acf9e4d21cda2d5c19663be7e0eccaa46c4c809da25888996989621 |
+| test/gdev-project-native-tools-test.el | 0e2325b59a7c754b05546f88b6bd84bb4001acbb500eae6c8eb7c6f672740d7e |
 | test/gdev-project-test.el | 84ddf90b415cc5c0c79ed36aaa6d5e583f1bc574cbd0ef7b8f143a1d166d4832 |
 | test/gdev-reliability-test.py | 1903c98796ef047fbdce5b541cbe939a0093a52c316d3162938b851928ac682b |
 | test/gdev-reliability-worker.el | 9abc5583b4e4a3496ed2b5da42ac7654c1dc005e7b5f0b40062b31dc2b439907 |
 | test/gdev-self-assurance-test.el | 683a8b099a392fe2a65f973c1fb70973cea5b74b3699b3c61eb9a7e6588707a1 |
 | test/gdev-test-discovery-recovery-test.el | af1a7ba7f788a248bef2461ddbc25e06f54dbdc108ff07cc29d02f2a804649b5 |
+| test/gdev-test.el | 9a592079b0777a45c70160b40c4a789eb952e794c356c26a6a5680970b62e635 |
 | test/gdev-tools-test.el | 3ac92325943e038c54a8e6b6520949db6fb64e646443e002757695b29c024364 |
+| test/gdev-ui-contract-test.el | 288df0295dfcd3cddbda1f15489740dda1435114a48a03b047c87e60c123aa88 |
 | test/gdev-voice-audio-test.el | 38eb7b37c93d2280ec93dd601ef2e7ad49ca82f2e9c928547e6cc0d184c772cc |
 | test/gdev-workbench-operations-test.el | 6ddf2b190f7a9e18ec2d2d1b294b659ff1635694596adc24d46d5da7bc817132 |
 | test/gdev-writing-test.el | 0ebc41ee648d5146302da79d21872861ec253ada018e2ded2bae3631251663c4 |
@@ -234,5 +241,6 @@ I campi dovuti sono compilati. Questo non attesta l'esecuzione delle verifiche.
 | vendor/elpa/consult-3.10/consult-imenu.el | b517dca651e85dbe493b952f372785cc84d4b12d0dd8045f861790c1526fa653 |
 | vendor/elpa/earwig-0.2.0/GDEV.md | 9a9581a95878d670c1db27dd72c262af09e9b94d5388fba6f1c938e873501f44 |
 | vendor/elpa/org-9.8.10/org-persist.el | 79b861f6ab3c1dca5027c702cee29dfe749bd28128ff68692a838edbb0636b2d |
+| vendor/elpa/rmsbolt-20250325.50/rmsbolt.el | 65b83a6ef41a5ba7893e394ed132fc0101bed3ffb19089ea49e6dea4d2a694e9 |
 | vendor/licenze/Whisper-MIT.txt | b5d65a59060e68c4ff940e1eddfa6f94b2d68fdf58ed7f4dd57721c997e35e9d |
-| vendor/pacchetti.el | 2325aa9ce3be8fd3336c7e9c678a18350a7507c303b499db275ac6c0916a3fe4 |
+| vendor/pacchetti.el | 299de4d9de320d8b63c56838440f46c30f28969425b015a362f04ab81c22eb5a |

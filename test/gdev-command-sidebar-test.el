@@ -514,4 +514,42 @@
           (when (buffer-live-p buffer) (kill-buffer buffer)))
         (delete-directory directory t)))))
 
+(ert-deftest gdev-test-command-sidebar-updates-symbol-actions-with-cursor ()
+  "Comandi aggiorna le azioni quando il cursore entra o esce da un simbolo."
+  (dolist (mode '(c++-mode cperl-mode))
+    (ert-info ((symbol-name mode))
+      (gdev-test--with-layout
+        (let ((editor (gdev-layout-editor))
+              (document (generate-new-buffer "Documento Comandi con simboli"))
+              (row '(view gdev-find-definition))
+              side-buffer)
+          (unwind-protect
+              (cl-letf (((symbol-function 'gdev-layout--commands-space)
+                         (lambda (_) '(125 . 0))))
+                (set-window-buffer editor document)
+                (with-selected-window editor
+                  (funcall mode)
+                  (insert "    \nfirst second\n")
+                  (goto-char 2))
+                (let ((side (gdev-command-sidebar--show)))
+                  (setq side-buffer (window-buffer side))
+                  (with-current-buffer side-buffer
+                    (setq gdev-command-sidebar--disclosures '((view . expanded)))
+                    (gdev-command-sidebar--update side editor t)
+                    (should-not (gethash row gdev-command-sidebar--positions))
+                    (with-selected-window editor (goto-char 8))
+                    (gdev-command-sidebar--update side editor)
+                    (should (gethash row gdev-command-sidebar--positions))
+                    (let ((stamp gdev-command-sidebar--stamp)
+                          (tick (buffer-chars-modified-tick)))
+                      (with-selected-window editor (goto-char 14))
+                      (gdev-command-sidebar--update side editor)
+                      (should (eq stamp gdev-command-sidebar--stamp))
+                      (should (= tick (buffer-chars-modified-tick))))
+                    (with-selected-window editor (goto-char 2))
+                    (gdev-command-sidebar--update side editor)
+                    (should-not (gethash row gdev-command-sidebar--positions)))))
+            (dolist (buffer (list document side-buffer))
+              (when (buffer-live-p buffer) (kill-buffer buffer)))))))))
+
 ;;; gdev-command-sidebar-test.el ends here

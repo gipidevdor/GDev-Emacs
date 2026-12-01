@@ -611,8 +611,15 @@ Se l'identità locale non è verificabile, esclude il file dalle copie."
 (defun gdev-project-build-root ()
   "Radice del progetto usata da compilazione, esecuzione, test, debug e profilo.
 La sceglie il linguaggio del documento (gestore `:build-root') o il modulo di
-compilazione, quando c'è; altrimenti è la radice del progetto."
-  (if (fboundp 'gdev-build--root) (gdev-build--root) (gdev-project-root)))
+compilazione, quando c'è. Senza il modulo cerca i manifesti in locale e
+delega a `project.el' sui documenti remoti."
+  (if (fboundp 'gdev-build--root)
+      (gdev-build--root)
+    (or (bound-and-true-p project-current-directory-override)
+        (let ((directory (gdev-default-directory)))
+          (if (file-remote-p directory)
+              (gdev-project-root directory)
+            (gdev-project-operation-context-root directory))))))
 
 (defun gdev-read-process (&optional prompt)
   "Scegli con PROMPT un processo dell'utente e restituisci il suo PID."

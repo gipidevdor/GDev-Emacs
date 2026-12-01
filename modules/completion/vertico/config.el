@@ -26,6 +26,7 @@
 (require 'gdev-lib)
 (require 'gdev-modules)
 (require 'gdev-layout)
+(require 'gdev-commands)
 
 (use-package vertico
   :ensure t
@@ -181,6 +182,45 @@
 
 ;;;; Azioni contestuali
 
+(defvar embark-around-action-hooks)
+(defvar embark-identifier-map)
+(defvar embark-keymap-alist)
+(defvar embark-target-injection-hooks)
+(defvar embark-transformer-alist)
+(declare-function embark--ignore-target "embark" (&rest args))
+
+(defvar gdev-embark-code-symbol-map (make-sparse-keymap)
+  "Azioni condivise con GDev per un simbolo C++ o Perl.")
+
+(defun gdev-embark--code-symbol (type identifier)
+  "Conserva il contesto di IDENTIFIER di TYPE nei documenti C++ e Perl."
+  (if-let* (((derived-mode-p '(c++-mode c++-ts-mode cperl-mode perl-mode)))
+            (target (gdev-code-symbol-at-point)))
+      (cons 'gdev-code-symbol (propertize identifier 'gdev-code-symbol-target target))
+    (cons type identifier)))
+
+(defun gdev-embark--available-symbol-action (command)
+  "Restituisci COMMAND se è disponibile nel documento del simbolo."
+  (if-let* ((source (and (minibufferp) (minibuffer-selected-window))))
+      (with-selected-window source
+        (and (gdev-code-symbol-action-available-p command) command))
+    (and (gdev-code-symbol-action-available-p command) command)))
+
+(cl-defun gdev-embark--preserve-symbol-prompt (&key action type &allow-other-keys)
+  "Lascia che ACTION chieda l'argomento previsto per un simbolo di TYPE."
+  (when (and (eq type 'gdev-code-symbol) (assq action gdev-code-symbol-actions))
+    ;; La posizione del simbolo è già nota. Il primo prompt può chiedere
+    ;; il nuovo nome, la documentazione o una scelta tra risultati Xref.
+    (embark--ignore-target)))
+
+(cl-defun gdev-embark--run-symbol-action (&rest arguments &key action run type target &allow-other-keys)
+  "Esegui ACTION attraverso RUN sul bersaglio catturato da Embark."
+  (if (and (eq type 'gdev-code-symbol) (assq action gdev-code-symbol-actions))
+      (let ((origin (and (stringp target) (get-text-property 0 'gdev-code-symbol-target target))))
+        (unless origin (user-error "Scegli di nuovo il simbolo nel documento"))
+        (gdev-code-symbol-action action origin (lambda () (apply run arguments))))
+    (apply run arguments)))
+
 (use-package embark
   :ensure t
   :bind (("C-." . embark-act)          ; agisci su cursore o selezione
@@ -188,7 +228,18 @@
          ("C-h B" . embark-bindings))  ; cerca tra tutte le scorciatoie attive
   :init
   ;; Dopo un tasto prefisso, C-h elenca le continuazioni con il completamento.
-  (setq prefix-help-command #'embark-prefix-help-command))
+  (setq prefix-help-command #'embark-prefix-help-command)
+  :config
+  (set-keymap-parent gdev-embark-code-symbol-map embark-identifier-map)
+  (pcase-dolist (`(,command ,label ,keys . ,_) gdev-code-symbol-actions)
+    (dolist (key keys)
+      (keymap-set gdev-embark-code-symbol-map key
+                  `(menu-item ,label ,command :filter gdev-embark--available-symbol-action))))
+  (setf (alist-get 'gdev-code-symbol embark-keymap-alist) '(gdev-embark-code-symbol-map))
+  (unless (alist-get 'identifier embark-transformer-alist)
+    (setf (alist-get 'identifier embark-transformer-alist) #'gdev-embark--code-symbol))
+  (cl-pushnew #'gdev-embark--preserve-symbol-prompt (alist-get :always embark-target-injection-hooks))
+  (cl-pushnew #'gdev-embark--run-symbol-action (alist-get :always embark-around-action-hooks)))
 
 ;; L'anteprima nelle raccolte la registra embark-consult da solo: il vecchio
 ;; `consult-preview-at-point-mode' è stato rimosso da Consult 3.4.

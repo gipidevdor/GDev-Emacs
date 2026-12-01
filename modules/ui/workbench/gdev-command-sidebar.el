@@ -106,7 +106,7 @@ I gruppi senza categoria esplicita vanno in Strumenti.")
 (defun gdev-command-sidebar--view-actions ()
   "Costruisci le azioni del profilo della vista e delle sue estensioni."
   (let (actions)
-    (dolist (item (gdev-context-view-items))
+    (dolist (item (append (gdev-context-view-items) (gdev-context-symbol-items)))
       (when-let* ((command (gdev-context-item-command item)))
         (let ((condition (if (> (length item) 2) (aref item 2) t))
               (prefix (and (> (length item) 3) (plist-get (aref item 3) :prefix))))
@@ -308,6 +308,7 @@ Con WANTED valuta solo il comando con quell'identità."
           ;; Le azioni dipendono dalla presenza della selezione, non dai suoi
           ;; estremi: estenderla non ridisegna la vista a ogni movimento.
           (use-region-p)
+          (and (derived-mode-p 'prog-mode) (not (null (bounds-of-thing-at-point 'symbol))))
           (and (or gdev-context-items (derived-mode-p 'special-mode 'dired-mode))
                (point))
           buffer-read-only (buffer-modified-p) (consp buffer-undo-list)

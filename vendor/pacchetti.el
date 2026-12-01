@@ -105,6 +105,7 @@
   (rainbow-mode "1.0.7" "GPL-3.0-or-later" "https://elpa.gnu.org/packages/rainbow-mode.html" "9d333d3a92132c2a9057d2a39e1ebd8cc575a1bb")
   (reformatter "0.7" "GPL-3.0-or-later" "https://github.com/purcell/emacs-reformatter" "bfe3f1c6ece952d39921db16f601123bdd1748ab")
   ;; rmsbolt GDev (originale rmsbolt), manutenzione locale 2026-11-19.
+  ;; 2026-12-01: scelta del database CMake, directory e argomenti del compilatore.
   (rmsbolt "20250325.50" "GPL-3.0-or-later" "https://gitlab.com/jgkamat/rmsbolt" "05c4795226f859009bc570940139473b6b6f7555")
   (s "20260522.135" "GPL-3.0-or-later" "https://github.com/magnars/s.el" "7393fa6fa305403e628058c0ec78c35d610fab05")
   ;; seq GDev (originale seq), manutenzione locale 2026-11-19.

@@ -40,15 +40,13 @@
 (defvar c-ts-base-mode-map)
 (defvar c-mode-map)
 (defvar c++-mode-map)
-(declare-function gdev-cmake--context "../../tools/build/config" (root &optional ask action))
+(declare-function gdev-build--root "../../tools/build/config" ())
+(declare-function gdev-cmake-compilation-database "../../tools/build/config" ())
 
 (defun gdev-cc-compilation-database ()
-  "Trova il database del preset CMake selezionato, senza chiedere una scelta."
-  (when-let* ((root (locate-dominating-file (or buffer-file-name default-directory) "CMakePresets.json"))
-              (_ (fboundp 'gdev-cmake--context))
-              (directory (plist-get (gdev-cmake--context root nil 'build) :directory))
-              (_ (file-regular-p (expand-file-name "compile_commands.json" directory))))
-    directory))
+  "Trova il database dell'albero CMake attivo, senza chiedere una scelta."
+  (when (fboundp 'gdev-cmake-compilation-database)
+    (gdev-cmake-compilation-database)))
 
 (defconst gdev-cc-modes '(c-ts-mode c++-ts-mode c-mode c++-mode objc-mode)
   "Modalità principali per il codice della famiglia C.")
@@ -74,6 +72,14 @@
                                     (or (getenv "HOMEBREW_PREFIX") "/opt/homebrew"))))
     (if (file-executable-p homebrew) homebrew (or (executable-find name) name))))
 
+(defun gdev-cc-clangd-executable ()
+  "Usa il clangd nel PATH del progetto, con LLVM di Homebrew come riserva."
+  (or (executable-find "clangd") (gdev-cc-llvm-tool "clangd")))
+
+(defun gdev-cc-clangd-available-p ()
+  "Controlla se clangd è installato, senza risolvere la compilazione."
+  (executable-find (gdev-cc-clangd-executable)))
+
 (defconst gdev-cc-query-drivers
   '("/usr/bin/clang*" "/usr/bin/c++" "/usr/bin/g++*" "/usr/bin/gcc*"
     "/Library/Developer/CommandLineTools/usr/bin/clang*"
@@ -86,7 +92,7 @@
   "Restituisce la riga di comando di clangd usata da Eglot."
   (append
    ;; Rispetta la toolchain nel PATH, inclusa quella di Xcode su macOS.
-   (list (or (executable-find "clangd") (gdev-cc-llvm-tool "clangd"))
+   (list (gdev-cc-clangd-executable)
          "--background-index"                 ; indice del progetto, su disco
          "--background-index-priority=low"    ; non rallenta il compilatore
          "--clang-tidy"
@@ -99,7 +105,7 @@
          (concat "--query-driver=" (string-join gdev-cc-query-drivers ","))
          "--log=error")
     (when-let* ((directory (gdev-cc-compilation-database)))
-      (list (concat "--compile-commands-dir=" directory)))
+      (list (concat "--compile-commands-dir=" (file-local-name directory))))
     (when gdev-linux-p '("--malloc-trim"))))
 
 (defun gdev-cc-clangd-server (&optional _interactive _project)
@@ -109,11 +115,10 @@ gli strumenti fissati dal progetto e un clangd installato a Emacs già avviato."
   (gdev-cc-clangd-command))
 
 (gdev-set-eglot-server gdev-cc-modes #'gdev-cc-clangd-server
-                       :when (lambda () (executable-find (car (gdev-cc-clangd-command)))))
+                       :when #'gdev-cc-clangd-available-p)
 (gdev-set-eglot-server '(cmake-ts-mode cmake-mode) '("neocmakelsp" "stdio"))
 
-(gdev-doctor-check "clangd"
-                   (lambda () (executable-find (car (gdev-cc-clangd-command))))
+(gdev-doctor-check "clangd" #'gdev-cc-clangd-available-p
                    (if gdev-macos-p "xcode-select --install (oppure brew install llvm)"
                      "installa clangd con il gestore dei pacchetti di sistema"))
 (gdev-doctor-executable "cmake" "brew install cmake")
@@ -185,12 +190,18 @@ di Homebrew."
 ;;;; compile_commands.json per i progetti senza CMake
 
 (defun gdev-cc-generate-compile-commands ()
-  "Esegue il make del progetto sotto bear(1) e genera compile_commands.json.
-clangd ha bisogno di quel file per capire un progetto basato su Makefile."
+  "Aggiorna compile_commands.json avviando il make del progetto sotto Bear.
+Conserva i comandi dei sorgenti che Make non deve ricompilare."
   (interactive)
-  (unless (executable-find "bear") (user-error "bear non è installato (brew install bear)"))
-  (gdev-compile (gdev-command-line "bear" "--" "make" "-j" (number-to-string (num-processors)))
-                "Indice di compilazione C e C++"))
+  (let* ((root (if (fboundp 'gdev-build--root) (gdev-build--root) (gdev-project-root)))
+         (database (expand-file-name "compile_commands.json" root)))
+    (gdev-use-project-tools root)
+    (gdev-require-project-environment)
+    (unless (gdev-executable-in "bear" root)
+      (user-error "bear non è installato (brew install bear)"))
+    (gdev-compile (gdev-command-line "bear" (when (file-regular-p database) "--append")
+                                   "--" "make" "-j" (number-to-string (num-processors)))
+                  "Indice di compilazione C e C++" root)))
 
 ;;;; Codice macchina leggibile (assembly) accanto al sorgente
 
@@ -201,7 +212,9 @@ clangd ha bisogno di quel file per capire un progetto basato su Makefile."
   :ensure t
   :commands (rmsbolt rmsbolt-mode)
   :custom
-  (rmsbolt-asm-format "intel")
+  (rmsbolt-c-compilation-database-directory-function #'gdev-cc-compilation-database)
+  ;; Il compilatore conosce l'architettura effettiva, anche in cross-compilation.
+  (rmsbolt-asm-format nil)
   (rmsbolt-demangle t))
 
 ;;;; Tasti del linguaggio (localleader)

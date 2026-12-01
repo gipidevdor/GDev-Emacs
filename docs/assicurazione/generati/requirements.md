@@ -1,4 +1,4 @@
-<!-- Generato da GDev; non modificare. Fonti sha256:6b50ff17becaf0f5e2bc02acf3a967e65bc3571f38ff221ef7cef30f4bc45eef -->
+<!-- Generato da GDev; non modificare. Fonti sha256:36f89e6c61ff0a3a75a278268af674113c7159ee2e2e18ffc3f15cb18f0f0475 -->
 
 # Requisiti
 
@@ -234,6 +234,10 @@ La verifica di copertura dello stato condiviso richiede tutte le righe strumenta
                 "test/gdev-test-discovery-recovery-test.el"
                 "lisp/gdev-commands.el" "lisp/gdev-workspace-roots.el" "modules/ui/sidebar/config.el"
                 "vendor/elpa/org-9.8.10/org-persist.el" "test/gdev-writing-test.el"
+                "modules/completion/vertico/config.el" "modules/ui/workbench/gdev-command-sidebar.el"
+                "modules/ui/workbench/gdev-layout.el" "modules/tools/eval/config.el"
+                "modules/lang/common-lisp/config.el" "test/gdev-ui-contract-test.el" "test/gdev-test.el"
+                "test/gdev-command-sidebar-test.el"
                 "lisp/gdev-mcp-server.el" "test/gdev-mcp-test.el" "test/gdev-tools-test.el")
 		:tests
 		("gdev-test-project-explorer-keeps-member-roots-and-target"
@@ -270,6 +274,12 @@ La verifica di copertura dello stato condiviso richiede tutte le righe strumenta
                 "gdev-mcp-server-limits-each-line-and-preserves-valid-aggregate-input"
                 "gdev-mcp-server-rejects-oversize-input-while-an-action-is-running"
                 "gdev-test-behavior-project-dalla-cartella-perl-alla-chiusura-dello-spazio-dopo-il-debug"
+                "gdev-test-code-symbol-actions-use-the-captured-document"
+                "gdev-test-code-symbol-actions-preserve-embark-prompts"
+                "gdev-test-command-sidebar-updates-symbol-actions-with-cursor"
+                "gdev-test-ui-contract-display-runs-explicit-extension-actions"
+                "gdev-test-eval-common-lisp-uses-the-form-or-explicit-region"
+                "gdev-test-eval-derived-mode-prefers-its-own-handler"
                 "gdev-test-discovery-retains-stderr-and-opens-the-log"
                 "gdev-test-discovery-retry-replaces-the-failed-request"
                 "gdev-test-discovery-cancel-discards-a-late-notification"
@@ -567,6 +577,9 @@ La verifica di copertura dello stato condiviso richiede tutte le righe strumenta
                 "gdev-test-project-operation-declarations-refresh-and-respect-personal-choices"
                 "gdev-test-project-operation-activates-languages-without-a-document"
                 "gdev-test-project-operation-perl-generates-makefile-builds-and-tests"
+                "gdev-test-project-operation-perl-syntax-failure-is-a-build-failure"
+                "gdev-test-project-operation-perl-uses-one-root-from-a-nested-document"
+                "gdev-test-project-operation-perl-root-without-build-module"
                 "gdev-test-project-operation-python-compiles-sources-and-reports-errors"
                 "gdev-test-project-operation-python-builds-distributable-packages"
                 "gdev-test-project-operation-model-detects-false-readiness-and-success"
@@ -650,13 +663,18 @@ La verifica di copertura dello stato condiviso richiede tutte le righe strumenta
             "gdev-test-codex-stop-targets-only-the-current-project"
             "gdev-test-codex-preserves-a-buffer-with-the-same-display-name") :procedure "GDEV-AGENT-PROJECT")
 
-   (:id "GDEV-P18" :version 1 :statement "Gli strumenti C++ rispettano la versione del formatter fissata dal progetto e il database del preset CMake selezionato."
+   (:id "GDEV-P18" :version 3 :statement "Gli strumenti C++ rispettano il formatter fissato dal progetto, il database CMake attivo e le opzioni dei preset di compilazione e test."
     :origin "Integrazione GlifiStore" :rationale "Evitare formattazioni divergenti e diagnosi basate su un'altra configurazione."
     :category compatibility :priority must :criticality high :owner "Manutentori GDev" :status accepted :applicability applicable
-    :acceptance "Una versione diversa è rifiutata prima di modificare il documento; clangd riceve il database selezionato quando esiste."
-    :method test :sources ("modules/lang/cc/config.el")
+    :acceptance "Una versione diversa è rifiutata prima delle modifiche. clangd e disassemblato ricevono il database dell'albero attivo. I comandi per i preset pubblici o locali conservano parallelismo e opzioni CTest."
+    :method test :sources ("modules/lang/cc/config.el" "modules/tools/build/config.el"
+                          "vendor/elpa/rmsbolt-20250325.50/rmsbolt.el" "test/gdev-project-native-tools-test.el")
     :tests ("gdev-test-project-native-tools-formatter-pin-fails-before-edits"
-            "gdev-test-project-native-tools-clangd-follows-selected-database") :procedure "GDEV-AGENT-PROJECT")
+            "gdev-test-project-native-tools-clangd-follows-selected-database"
+            "gdev-test-project-native-tools-clangd-follows-cmake-without-preset"
+            "gdev-test-project-native-tools-clangd-follows-declared-cmake-preset"
+            "gdev-test-project-native-tools-cmake-keeps-preset-options"
+            "gdev-test-project-native-tools-rmsbolt-follows-cmake-database") :procedure "GDEV-AGENT-PROJECT")
    (:id "GDEV-Q09" :version 4 :statement "Su 30.000 percorsi la mediana a caldo rispetta budget espliciti: tavolozza <50 ms, attività e avvio compilazione <100 ms, ricerca fino al risultato <1000 ms, inserimento <16 ms. Campioni nuovi e finiti, mediana aritmetica per serie pari."
     :origin "Mandato utente: correggere tutti i punti del riesame globale" :rationale "Contratti separati con prove operative obbligatorie"
     :category quality :priority must :criticality high :owner "Manutentori di GDev" :status accepted :applicability applicable

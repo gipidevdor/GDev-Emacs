@@ -115,9 +115,9 @@
   "Controlla la sintassi con `perl -c' tramite Flymake se manca un server.
 Un file scaricato con un blocco BEGIN non deve poter eseguire codice
 solo perché è stato aperto: serve che la cartella sia autorizzata."
-  (unless (or (file-remote-p default-directory) (gdev-perl-language-server-p))
-    (let ((root (gdev-project-root)))
-      (when (gdev-project-trusted-p root)
+  (when (and gdev-trusted-projects (not (file-remote-p default-directory)))
+    (let ((root (gdev-project-build-root)))
+      (when (and (gdev-project-trusted-p root) (not (gdev-perl-language-server-p)))
         (require 'perl-mode)
         (setq-local perl-flymake-command
                     (list "perl" "-w" "-c" (concat "-I" (expand-file-name "lib" root))))
@@ -179,7 +179,7 @@ quindi questa funzione gira anche da `eglot-managed-mode-hook'."
 (defun gdev-perl-critic-project ()
   "Esegue Perl::Critic su tutto il progetto; i risultati sono cliccabili."
   (interactive)
-  (let ((root (gdev-project-root)))
+  (let ((root (gdev-project-build-root)))
     (gdev-compile (gdev-command-line "perlcritic" "--quiet" "--verbose" "%f:%l:%c: %m [%p]\\n"
                                      (seq-filter (lambda (name) (file-exists-p (expand-file-name name root)))
                                                  '("lib" "bin" "script" "t")))
@@ -207,12 +207,12 @@ dalla cartella che ne contiene uno."
 (defun gdev-perl-run-file (&optional ask-arguments)
   "Esegue il programma aperto dalla radice del progetto, con lib/ in @INC.
 Con ASK-ARGUMENTS richiede di nuovo gli argomenti del programma."
-  (gdev-run-file-with '("perl" "-Ilib") ask-arguments (gdev-project-root)))
+  (gdev-run-file-with '("perl" "-Ilib") ask-arguments (gdev-project-build-root)))
 
 (defun gdev-perl-test-file ()
   "Esegue con prove il file di test aperto, o tutti i test da un modulo."
   (when buffer-file-name (save-buffer))
-  (let ((root (gdev-project-root)))
+  (let ((root (gdev-project-build-root)))
     (gdev-compile (if (and buffer-file-name (string-suffix-p ".t" buffer-file-name))
                       (gdev-command-line "prove" "-lv" (file-local-name buffer-file-name))
                     (gdev-command-line "prove" "-lr" "-j" (number-to-string (num-processors)) "t"))
@@ -225,12 +225,12 @@ Con ASK-ARGUMENTS richiede di nuovo gli argomenti del programma."
 (defun gdev-perl-repl ()
   "Restituisci un'area di testo con l'interprete interattivo Perl.
 Usa reply o re.pl se disponibili e perl -de0 come ripiego."
-  (let* ((default-directory (gdev-project-root))
+  (let* ((default-directory (gdev-project-build-root))
          (name (format "Interprete Perl · %s"
                        (abbreviate-file-name (directory-file-name default-directory)))))
     (if-let* ((program (gdev-find-executable "reply" "re.pl")))
-        (make-comint name program nil "-Ilib")
-      (make-comint name "perl" nil "-Ilib" "-de0"))))
+        (gdev-inherit-environment #'make-comint name program nil "-Ilib")
+      (gdev-inherit-environment #'make-comint name "perl" nil "-Ilib" "-de0"))))
 
 (defvar gud-chdir-before-run)
 
@@ -240,11 +240,13 @@ I punti di interruzione si mettono dal sorgente con C-x C-a C-b."
   (interactive)
   (require 'gud)
   (let ((file (or buffer-file-name (user-error "Apri prima il programma da eseguire passo passo")))
-        (default-directory (gdev-project-root))
+        (default-directory (gdev-project-build-root))
         (gud-chdir-before-run nil))
-    (perldb (read-shell-command "Comando per l'esecuzione passo passo: "
-                                (concat (combine-and-quote-strings (list "perl" "-Ilib" "-d" (file-local-name file)))
-                                        " ")))))
+    (gdev-inherit-environment
+     #'perldb
+     (read-shell-command "Comando per l'esecuzione passo passo: "
+                         (concat (combine-and-quote-strings (list "perl" "-Ilib" "-d" (file-local-name file)))
+                                 " ")))))
 
 (gdev-set-repl gdev-perl-modes #'gdev-perl-repl)
 (gdev-set-popup-rule "\\`\\*Interprete Perl · " :select t)
@@ -268,12 +270,12 @@ risultati vanno nella cartella di stato."
                           (gdev-command-line "nytprofhtml" "--file" data "--out"
                                              (expand-file-name "html" directory) "--open"))
                   (format "Profilazione Perl · %s" (abbreviate-file-name file))
-                  (gdev-project-root) t)))
+                  (gdev-project-build-root) t)))
 
 (defun gdev-perl-coverage ()
   "Esegue la suite di test sotto Devel::Cover e apre il rapporto di copertura."
   (interactive)
-  (let ((root (gdev-project-root)))
+  (let ((root (gdev-project-build-root)))
     (gdev-compile (concat "cover -delete"
                           " && HARNESS_PERL_SWITCHES=-MDevel::Cover prove -lr t"
                           " && cover -report html"

@@ -2305,6 +2305,101 @@ installerebbero pacchetti dentro il repository."
             (should (equal (car kill-ring) "ultima\n"))))
       (kill-buffer buffer))))
 
+(ert-deftest gdev-test-code-symbol-actions-use-the-captured-document ()
+  "In C++ e Perl il clic, Comandi e Lisp agiscono sul simbolo dichiarato."
+  (require 'gdev-command-sidebar)
+  (require 'xref)
+  (let ((transient-mark-mode t))
+    (dolist (mode '(c++-mode cperl-mode))
+      (ert-info ((symbol-name mode))
+        (save-window-excursion
+          (with-temp-buffer
+            (switch-to-buffer (current-buffer))
+            (funcall mode)
+            (insert "first second\n")
+            (goto-char 8)
+            (let* ((position (point))
+                   (target (gdev-code-symbol-at-point))
+                   (window (selected-window))
+                   (rename-supported t)
+                   calls)
+              (cl-letf (((symbol-function 'xref-find-definitions)
+                         (lambda () (interactive)
+                           (push (list (current-buffer) (thing-at-point 'symbol t)) calls)))
+                        ((symbol-function 'gdev-lsp-capable-p)
+                         (lambda (capability &optional _) (and rename-supported (eq capability :renameProvider))))
+                        ((symbol-function 'gdev-lsp-rename)
+                         (lambda () (interactive) (ert-fail "Rinomina non disponibile"))))
+                (goto-char 2)
+                (push-mark 12 t t)
+                (let* ((menu (gdev-test--context-menu position))
+                       (definition (lookup-key menu [gdev-find-definition]))
+                       (rename (lookup-key menu [gdev-lsp-rename])))
+                  (should (commandp definition))
+                  (should (commandp rename))
+                  (call-interactively definition)
+                  (goto-char 2)
+                  (gdev-code-symbol-action 'gdev-find-definition target)
+                  (gdev-command-sidebar--run '(gdev-find-definition)
+                                             (gdev-command-sidebar--target window t) 'view)
+                  (should (equal calls (make-list 3 (list (current-buffer) "second"))))
+                  (setq rename-supported nil)
+                  (should-not (lookup-key (gdev-test--context-menu position) [gdev-lsp-rename]))
+                  (should-error (call-interactively rename) :type 'user-error)
+                  (should-error (gdev-code-symbol-action 'gdev-lsp-rename target) :type 'user-error)
+                  (should-not
+                   (gdev-command-sidebar--resolve
+                    (assq 'view (gdev-command-sidebar--group-sources)) nil 1 '(gdev-lsp-rename)))
+                  (insert "x")
+                  (should-error (call-interactively definition) :type 'user-error)
+                  (should-error (gdev-code-symbol-action 'gdev-find-definition target) :type 'user-error)
+                  (should (= (length calls) 3)))))))))))
+
+(defvar embark-indicators)
+(defvar embark-prompter)
+
+(ert-deftest gdev-test-code-symbol-actions-preserve-embark-prompts ()
+  "Embark conserva il simbolo scelto e lascia chiedere il nuovo nome."
+  (unless (boundp 'gdev-embark-code-symbol-map)
+    (load (gdev-module-file :completion 'vertico ".el") nil t t))
+  (require 'embark)
+  (dolist (mode '(c++-mode cperl-mode))
+    (ert-info ((symbol-name mode))
+      (save-window-excursion
+        (with-temp-buffer
+          (switch-to-buffer (current-buffer))
+          (funcall mode)
+          (insert "first second\n")
+          (goto-char 2)
+          (let* ((embark-indicators nil)
+                 (server t)
+                 (change nil)
+                 calls
+                 (embark-prompter
+                  (lambda (map _)
+                    (should (eq (keymap-lookup map "d") 'gdev-find-definition))
+                    (should (eq (keymap-lookup map "r") 'gdev-find-references))
+                    (should (eq (keymap-lookup map "R") (and server 'gdev-lsp-rename)))
+                    (goto-char 8)
+                    (when change (insert "x"))
+                    (or (keymap-lookup map "R") (keyboard-quit)))))
+            (cl-letf (((symbol-function 'gdev-lsp-capable-p)
+                       (lambda (capability &optional _) (and server (eq capability :renameProvider))))
+                      ((symbol-function 'gdev-lsp-rename)
+                       (lambda () (interactive)
+                         (push (list (thing-at-point 'symbol t) (read-string "Nuovo nome: ")) calls))))
+              (let ((embark-prompter #'embark-keymap-prompter))
+                (execute-kbd-macro (kbd "C-. R n u o v o RET")))
+              (should (equal calls '(("first" "nuovo"))))
+              (should (equal (buffer-string) "first second\n"))
+              (goto-char 2)
+              (setq change t)
+              (should-error (call-interactively (keymap-lookup global-map "C-.")) :type 'user-error)
+              (should (equal calls '(("first" "nuovo"))))
+              (setq server nil)
+              (goto-char 2)
+              (should-error (call-interactively (keymap-lookup global-map "C-.")) :type 'user-error))))))))
+
 (ert-deftest gdev-test-context-menu-undo-and-redo-share-document-history ()
   "Il clic destro segue la stessa cronologia di Modifica e delle scorciatoie."
   (require 'gdev-commands)
@@ -4739,6 +4834,52 @@ installerebbero pacchetti dentro il repository."
       (kill-buffer document))))
 
 (load (gdev-config-file "test/gdev-state-db-test.el") nil t t)
+
+(ert-deftest gdev-test-eval-common-lisp-uses-the-form-or-explicit-region ()
+  "Il comando generico conserva le unità di valutazione di SLY."
+  (require 'sly)
+  (let ((gdev--handlers (make-hash-table :test #'eq))
+        gdev-popup-rules
+        evaluated)
+    (load (gdev-module-file :tools 'eval ".el") nil t t)
+    (load (gdev-module-file :lang 'common-lisp ".el") nil t t)
+    (with-temp-buffer
+      (lisp-mode)
+      (insert "(defun first () 41)\n\n(defun second () 42)\n")
+      (goto-char (point-min))
+      (search-forward "first")
+      (cl-letf (((symbol-function 'sly-interactive-eval)
+                 (lambda (form) (setq evaluated form)))
+                ((symbol-function 'sly-eval-with-transcript)
+                 (lambda (request) (setq evaluated request))))
+        (call-interactively #'gdev-eval-dwim)
+        (should (equal (string-trim evaluated) "(defun first () 41)"))
+        (let ((beg (progn (search-forward "(defun second") (line-beginning-position)))
+              (end (line-end-position))
+              (transient-mark-mode t))
+          (goto-char end)
+          (set-mark beg)
+          (activate-mark)
+          (call-interactively #'gdev-eval-dwim)
+          (should (equal evaluated
+                         '(slynk:interactive-eval-region "(defun second () 42)")))
+          (should-not mark-active))))))
+
+(define-derived-mode gdev-test-eval-lisp-mode lisp-mode "Valutazione di prova")
+
+(ert-deftest gdev-test-eval-derived-mode-prefers-its-own-handler ()
+  "La valutazione al cursore appartiene al gestore del linguaggio effettivo."
+  (let ((gdev--handlers (make-hash-table :test #'eq))
+        evaluated)
+    (load (gdev-module-file :tools 'eval ".el") nil t t)
+    (gdev-set-eval 'lisp-mode #'ignore (lambda () (ert-fail "Invocato il gestore padre")))
+    (with-temp-buffer
+      (gdev-test-eval-lisp-mode)
+      (gdev-set-eval major-mode
+                     (lambda (beg end) (setq evaluated (buffer-substring-no-properties beg end))))
+      (insert "(first)\n(second)\n")
+      (call-interactively #'gdev-eval-dwim)
+      (should (equal evaluated (buffer-string))))))
 
 ;;;; Prova di avvio (smoke test): l'intera configurazione
 

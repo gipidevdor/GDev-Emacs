@@ -10,6 +10,7 @@
 ;; SLY: il codice si compila e si prova senza mai riavviare il programma.
 ;;
 ;;   C-c o r        avvia o mostra SBCL e il suo interprete interattivo
+;;   C-c c e        valuta la regione oppure la forma di primo livello
 ;;   C-c C-c        compila la forma di primo livello sotto il cursore
 ;;   C-c C-k        compila e carica il file
 ;;   C-c c k        voce della HyperSpec per il simbolo; in locale se installata
@@ -51,7 +52,7 @@
 
 (use-package sly
   :ensure t
-  :commands (sly sly-connected-p sly-eval-region sly-hyperspec-lookup)
+  :commands (sly sly-connected-p sly-eval-defun sly-eval-region sly-hyperspec-lookup)
   :custom
   (sly-default-lisp 'sbcl)
   (sly-net-coding-system 'utf-8-unix)
@@ -131,7 +132,7 @@ Riporta il tempo di esecuzione, quello della raccolta della memoria
   (gdev-cl--eval-wrapped "(time %s)"))
 
 (gdev-set-repl 'lisp-mode #'gdev-cl-repl)
-(gdev-set-eval 'lisp-mode #'sly-eval-region)
+(gdev-set-eval 'lisp-mode #'sly-eval-region #'sly-eval-defun)
 (gdev-set-documentation 'lisp-mode #'gdev-cl-documentation)
 (gdev-set-profiler 'lisp-mode #'gdev-cl-profile-cpu)
 

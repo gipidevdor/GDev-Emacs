@@ -55,6 +55,9 @@ plenv. Con `Makefile.PL` o `Build.PL`, compilazione e test preparano gli
 artefatti necessari. I moduli puri con `lib/` e `t/` usano il controllo
 sintattico e `prove`. Non si presenta il controllo sintattico come un
 compilatore di estensioni native: quelle passano dal motore dichiarato.
+Un errore di sintassi fa fallire **Compila**. Esecuzione, test, interprete
+interattivo e debug trovano la stessa radice operativa a partire da un
+sorgente in sottocartella, anche in un progetto senza Git.
 
 Python conserva `python-shell-interpreter` e usa `.venv` nelle cartelle
 autorizzate. I nomi ordinari `python` e `python3` seguono l'ambiente del
@@ -99,6 +102,10 @@ nativi e il riconoscimento del motore. Un solo profilo diventa predefinito;
 con più profili senza `:default`, la prima operazione chiede la scelta.
 Ogni azione rilegge la dichiarazione: un file errato invalida la copia
 precedente e segnala il percorso, senza eseguire un vecchio comando.
+
+Quando CMake o CTest usa un preset, il progetto decide il numero di processi
+e le opzioni dei test. La regola vale anche per `CMakeUserPresets.json`.
+Per un albero senza preset GDev usa i propri valori di compilazione e test.
 
 GDev stesso dichiara in questo formato configurazione, compilazione nativa
 e test. `./bin/gdev test` usa stato e configurazione temporanei e le

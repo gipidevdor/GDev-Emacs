@@ -1,5 +1,6 @@
 ;;; rmsbolt.el --- A compiler output viewer -*- lexical-binding: t; -*-
 ;; GDev 2026-11-19: Configurazione delle lingue compatibile con le versioni 30 e 31.
+;; GDev 2026-12-01: Database C/C++ selezionabile, directory e argomenti del compilatore preservati.
 
 ;; Copyright (C) 2018-2023 Jay Kamat
 
@@ -151,6 +152,13 @@ Some exporters (such as pony) may not work with this set."
   :type 'string
   ;; nil means use default command
   :safe (lambda (v) (or (booleanp v) (stringp v))))
+
+(defcustom rmsbolt-c-compilation-database-directory-function nil
+  "Function returning a directory containing compile_commands.json.
+Call it with no arguments in the C or C++ source buffer.  A nil result
+uses the database in a parent directory, if any."
+  :type '(choice (const :tag "Look in parent directories" nil) function)
+  :group 'rmsbolt)
 
 (define-obsolete-variable-alias 'rmsbolt-intel-x86
   'rmsbolt-asm-format "RMSBolt-0.2"
@@ -937,9 +945,9 @@ Depends on the active toolchain."
       swift-tool-toolchain-path))))
 
 (defun rmsbolt--parse-compile-commands (comp-cmds file)
-  "Parse COMP-CMDS and extract a compilation dir and command for FILE."
+  "Parse COMP-CMDS and extract a compilation directory and argv for FILE."
   (when-let* ((json-object-type 'alist)
-             (json-array-type 'vector)
+             (json-array-type 'list)
              (cmds (json-read-file comp-cmds))
              (entry (cl-find-if
                      (lambda (elt)
@@ -950,35 +958,43 @@ Depends on the active toolchain."
                          (alist-get 'directory elt ""))))
                      cmds))
              (dir (alist-get 'directory entry))
-             (cmd (or (alist-get 'command entry)
-                      (string-join (alist-get 'arguments entry) " "))))
-    (list dir cmd)))
+             (argv (or (alist-get 'arguments entry)
+                       (when-let* ((command (alist-get 'command entry)))
+                         (split-string-shell-command command)))))
+    (list dir argv)))
+
+(defun rmsbolt--assembly-arguments (argv)
+  "Keep compiler ARGV suited for generating assembly in the temporary directory."
+  (let ((compiler (car argv)) (arguments (cdr argv)))
+    (cons compiler
+          (cl-loop while arguments
+                   for argument = (pop arguments)
+                   if (member argument '("-o" "-MF" "-MT" "-MQ"))
+                   do (pop arguments)
+                   else unless (or (member argument '("-c" "-S" "-MD" "-MMD" "-MP"))
+                                   (string-prefix-p "-flto" argument))
+                   collect argument))))
 
 (defun rmsbolt--handle-c-compile-cmd (src-buffer)
   "Handle compile_commands.json for c/c++ for a given SRC-BUFFER.
 return t if successful."
-  (when-let* ((defaults (buffer-local-value 'rmsbolt--default-variables src-buffer))
-             (default-dir (cl-find 'rmsbolt-default-directory defaults))
-             (default-cmd (cl-find 'rmsbolt-command defaults))
-             (ccj "compile_commands.json")
-             (compile-cmd-file (locate-dominating-file (buffer-file-name src-buffer) ccj))
-             (compile-cmd-file (expand-file-name ccj compile-cmd-file))
-             ;; We need a remote path to the compilation JSON so that it is
-             ;; properly parsed, but a local source file path to match the
-             ;; JSON's contents.
-             (to-ret (rmsbolt--parse-compile-commands
-                      compile-cmd-file (file-local-name (buffer-file-name src-buffer)))))
-    (with-current-buffer src-buffer
-      (setq-local rmsbolt-command
-                  ;; Remove -c, -S, and -o <arg> if present,
-                  ;; as we will add them back
-                  ;; Remove args starting with -flto, as -flto breaks asm output.
-                  (thread-first (cl-second to-ret)
-                                (rmsbolt-split-rm-single "-c")
-                                (rmsbolt-split-rm-single "-S")
-                                (rmsbolt-split-rm-single "-flto" #'string-prefix-p)
-                                (rmsbolt-split-rm-double "-o")))
-      t)))
+  (with-current-buffer src-buffer
+    (when-let* (((memq 'rmsbolt-default-directory rmsbolt--default-variables))
+                ((memq 'rmsbolt-command rmsbolt--default-variables))
+                (source (buffer-file-name))
+                (name "compile_commands.json")
+                (database-directory
+                 (or (when rmsbolt-c-compilation-database-directory-function
+                       (funcall rmsbolt-c-compilation-database-directory-function))
+                     (locate-dominating-file source name)))
+                (entry (rmsbolt--parse-compile-commands
+                        (expand-file-name name database-directory) (file-local-name source))))
+      (pcase-let ((`(,directory ,argv) entry))
+        (setq-local rmsbolt-default-directory
+                    (concat (file-remote-p source) (file-name-as-directory directory)))
+        (setq-local rmsbolt-command
+                    (mapconcat #'shell-quote-argument (rmsbolt--assembly-arguments argv) " "))
+        t))))
 
 ;;;; Language Definitions
 (defvaralias 'rmsbolt-languages 'rmsbolt--fallback-languages)

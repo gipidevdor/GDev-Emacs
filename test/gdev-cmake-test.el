@@ -76,7 +76,7 @@
                              (list :configure "mac-debug" :type nil :directory directory
                                    :build "compile" :test "verify" :test-configuration "Debug")))
               (should (string-prefix-p "cmake --preset mac-debug && cmake --build --preset compile" command))
-              (should (string-match-p "--config Debug.*&& ctest .*--preset verify -C Debug\\'" command))
+              (should (string-suffix-p "--config Debug && ctest --preset verify" command))
               (should (file-regular-p (expand-file-name ".cmake/api/v1/query/client-gdev/codemodel-v2" directory))))
             (with-temp-file (expand-file-name "CTestTestfile.cmake" directory))
             (should (equal (plist-get (gdev-cmake-test-context root) :directory) directory))

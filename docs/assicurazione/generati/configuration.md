@@ -1,4 +1,4 @@
-<!-- Generato da GDev; non modificare. Fonti sha256:e6e7d54923d4cc4670adeeafdc133f6a6055aa52bd43f93ef4376f3ce1a5de45 -->
+<!-- Generato da GDev; non modificare. Fonti sha256:dbc49385fd2ea6d2510588d3bf72c8e0732768da0fee9503fb7bd371a4055f61 -->
 
 # Configurazione
 
@@ -215,7 +215,7 @@ I nomi seguenti affiancano la denominazione GDev all’identificatore originale.
 | paredit GDev | `paredit` | Conservazione dei collegamenti dinamici negli adattatori storici. |
 | pcre2el GDev | `pcre2el` | Consigli moderni e sostituzione del minibuffer con ripristino esplicito del cursore, anche su Emacs 30.1. |
 | popup GDev | `popup` | Conservazione della semantica dinamica nei percorsi storici della tendina. |
-| rmsbolt GDev | `rmsbolt` | Configurazione delle lingue compatibile con le versioni 30 e 31. |
+| rmsbolt GDev | `rmsbolt` | Configurazione delle lingue compatibile con le versioni 30 e 31. Legge il database CMake attivo per C/C++, conserva directory e argomenti e produce l'assembly nella cartella temporanea. |
 | seq GDev | `seq` | Compatibilità con Emacs 30 senza ridefinire le primitive già disponibili. |
 | sly GDev | `sly` | Consigli moderni e completamento nella finestra effettivamente mostrata prima del ridimensionamento. |
 | sly-asdf GDev | `sly-asdf` | API e dichiarazioni aggiornate; compatibilità con Emacs 30.1 e compilazione senza avvisi obsoleti. |

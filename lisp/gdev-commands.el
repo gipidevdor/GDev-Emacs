@@ -1004,6 +1004,73 @@ all'editor, come F5 e la tavolozza dei comandi."
       (gdev-call-with-editor function)
     (funcall function)))
 
+(defconst gdev-code-symbol-actions
+  '((gdev-find-definition "Definizione" ("RET" "d"))
+    (gdev-find-references "Tutti i riferimenti" ("r"))
+    (gdev-lookup-documentation "Documentazione" ("k"))
+    (gdev-lsp-find-implementation "Vai all’implementazione" ("I") :implementationProvider)
+    (gdev-lsp-find-type-definition "Vai alla definizione del tipo" ("T") :typeDefinitionProvider)
+    (gdev-lsp-rename "Rinomina simbolo…" ("R") :renameProvider))
+  "Azioni per un simbolo, con comando, etichetta, tasti Embark e capacità LSP.")
+
+(defun gdev-code-symbol-action-available-p (command)
+  "Verifica che COMMAND sia disponibile sul simbolo sotto il cursore."
+  (when-let* ((entry (assq command gdev-code-symbol-actions))
+              ((commandp command))
+              ((derived-mode-p 'prog-mode))
+              ((bounds-of-thing-at-point 'symbol)))
+    (let ((capability (nth 3 entry)))
+      (or (null capability)
+          (and (fboundp 'gdev-lsp-capable-p) (gdev-lsp-capable-p capability))))))
+
+(cl-defstruct (gdev-code-symbol-target (:constructor gdev-code-symbol--make-target))
+  window buffer mode workspace tick position)
+
+(defun gdev-code-symbol-at-point ()
+  "Cattura il bersaglio nel documento di codice visibile, oppure restituisci nil."
+  (when-let* (((derived-mode-p 'prog-mode))
+              ((bounds-of-thing-at-point 'symbol))
+              (window (get-buffer-window (current-buffer) (selected-frame))))
+    (gdev-code-symbol--make-target
+     :window window :buffer (current-buffer) :mode major-mode
+     :workspace (gdev-workspace-state-current (window-frame window))
+     :tick (buffer-chars-modified-tick) :position (point))))
+
+(defun gdev-code-symbol-action (command &optional target run)
+  "Richiama COMMAND sul TARGET catturato da `gdev-code-symbol-at-point'.
+Senza TARGET usa il simbolo corrente. Con RUN, chiama quella funzione
+senza argomenti per eseguire il comando nel suo contesto."
+  (setq target (or target (gdev-code-symbol-at-point)))
+  (unless (gdev-code-symbol-target-p target)
+    (user-error "Scegli un simbolo in un documento di codice visibile"))
+  (let ((window (gdev-code-symbol-target-window target))
+        (buffer (gdev-code-symbol-target-buffer target))
+        (position (gdev-code-symbol-target-position target))
+        (origin (selected-window))
+        done)
+    (unless (and (window-live-p window) (eq (window-buffer window) buffer)
+                 (eq (gdev-code-symbol-target-mode target)
+                     (buffer-local-value 'major-mode buffer))
+                 (eq (gdev-code-symbol-target-workspace target)
+                     (gdev-workspace-state-current (window-frame window)))
+                 (= (gdev-code-symbol-target-tick target) (buffer-chars-modified-tick buffer)))
+      (user-error "Il documento del simbolo è cambiato. Sceglilo di nuovo"))
+    (with-selected-window window
+      (unless (and (<= (point-min) position (point-max))
+                   (save-excursion
+                     (goto-char position)
+                     (gdev-code-symbol-action-available-p command)))
+        (user-error "L’azione non è più disponibile sul simbolo")))
+    (unwind-protect
+        (progn
+          (select-window window)
+          (goto-char position)
+          (let ((this-command command))
+            (prog1 (if run (funcall run) (call-interactively command))
+              (setq done t))))
+      (when (and (not done) (window-live-p origin))
+        (select-window origin)))))
+
 (defun gdev-find-definition ()
   "Vai alla definizione del simbolo nel documento attivo."
   (interactive)

@@ -214,9 +214,11 @@ ONLY-CURRENT-MODE limita il riconoscimento al linguaggio del documento."
 Vedi tools/eval."
   (gdev-set-handler :repl modes function))
 
-(defun gdev-set-eval (modes function)
-  "FUNCTION valuta la selezione tra i suoi argomenti BEG ed END, nei MODES."
-  (gdev-set-handler :eval modes function))
+(defun gdev-set-eval (modes function &optional at-point)
+  "FUNCTION valuta il testo tra BEG ed END, nei MODES.
+AT-POINT, quando presente, è il gestore senza argomenti per la forma al cursore."
+  (gdev-set-handler :eval modes function)
+  (gdev-set-handler :eval-at-point modes (and function (cons function at-point))))
 
 (defun gdev-set-documentation (modes function)
   "FUNCTION (senza argomenti) mostra la documentazione di ciò che è al cursore."

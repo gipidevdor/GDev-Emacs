@@ -12,7 +12,7 @@
 ;;              livello o l'intera area di testo
 ;;
 ;; I moduli dei linguaggi registrano il proprio interprete interattivo con
-;; `gdev-set-repl' e il proprio valutatore con `gdev-set-eval'.
+;; `gdev-set-repl' e i propri valutatori con `gdev-set-eval'.
 
 ;;; Code:
 
@@ -32,16 +32,19 @@
        (when (buffer-live-p buffer) (pop-to-buffer buffer))))))
 
 (defun gdev-eval-dwim (beg end)
-  "Valuta la regione tra BEG ed END, altrimenti l'intera area di testo.
-Nelle modalità Lisp, senza una regione attiva, valuta la forma di primo livello
-sotto il cursore."
+  "Valuta il testo tra BEG ed END con il gestore del linguaggio.
+Senza estremi, valuta la forma al cursore se il linguaggio offre un
+gestore dedicato, altrimenti valuta l'intera area di testo accessibile."
   (interactive (if (use-region-p)
                    (list (region-beginning) (region-end))
                  (list nil nil)))
   (let ((handler (or (gdev-handler :eval)
                      (user-error "La modalità %s non supporta la valutazione del codice"
-                                 (format-mode-line mode-name)))))
-    (funcall handler (or beg (point-min)) (or end (point-max)))
+                                 (format-mode-line mode-name))))
+        (registration (and (null beg) (null end) (gdev-handler :eval-at-point))))
+    (if (and (eq (car registration) handler) (cdr registration))
+        (funcall (cdr registration))
+      (funcall handler (or beg (point-min)) (or end (point-max))))
     (when (use-region-p) (deactivate-mark))))
 
 ;;; config.el ends here

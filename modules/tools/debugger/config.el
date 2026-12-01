@@ -542,7 +542,7 @@ L'adattatore resta in ascolto su una porta libera.")
 
 (defun gdev-debug--perl-environment (&optional root variables)
   "Prepara le VARIABLES con la cartella lib/ di ROOT in PERL5LIB."
-  (let* ((root (or root (gdev-project-root)))
+  (let* ((root (or root (gdev-project-build-root)))
          (env (or variables (make-hash-table :test #'equal)))
          (paths (gethash "PERL5LIB" env (getenv "PERL5LIB"))))
     (puthash "PERL5LIB"
@@ -565,7 +565,7 @@ ROOT è la cartella dell'adattatore. PROGRAM-CWD è quella del programma."
 Chiede gli argomenti del programma la prima volta, o con ASK-ARGUMENTS."
   (interactive "P")
   (let* ((file (or buffer-file-name (user-error "Apri prima il programma Perl da eseguire passo passo")))
-         (root (gdev-project-root))
+         (root (gdev-project-build-root))
          (key (concat "debug:" file))
          (arguments (if (or ask-arguments (not (gethash key gdev--last-program)))
                         (read-string "Argomenti: " (gethash key gdev--last-program)

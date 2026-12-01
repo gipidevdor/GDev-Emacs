@@ -22,7 +22,9 @@
     (with-temp-buffer
       (setq buffer-file-name script
             default-directory (file-name-directory script))
-      (cl-letf (((symbol-function 'gdev-project-root) (lambda (&optional _) root))
+      (setq-local process-environment (copy-sequence process-environment))
+      (setenv "GDEV_PERL_GUD_TEST" "ambiente del sorgente")
+      (cl-letf (((symbol-function 'gdev-project-build-root) (lambda () root))
                 ((symbol-function 'read-shell-command) (lambda (_prompt initial &rest _args) initial))
                 ((symbol-function 'perldb)
                  (lambda (line)
@@ -30,6 +32,8 @@
                    (should-not gud-chdir-before-run)
                    (should (equal (split-string-and-unquote line)
                                   (list "perl" "-Ilib" "-d" script)))
+                   (with-temp-buffer
+                     (should (equal (getenv "GDEV_PERL_GUD_TEST") "ambiente del sorgente")))
                    (setq started t))))
         (gdev-perl-perldb)))
     (should started)

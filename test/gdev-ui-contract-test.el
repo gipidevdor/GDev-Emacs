@@ -496,6 +496,39 @@
               (should (eq (window-buffer origin) second)))))
       (mapc #'kill-buffer (list first second)))))
 
+(ert-deftest gdev-test-ui-contract-display-runs-explicit-extension-actions ()
+  "Le azioni di un'estensione ricevono il buffer e le opzioni native."
+  (let ((first (generate-new-buffer "Documento di origine"))
+        (second (generate-new-buffer "Documento dell'estensione"))
+        (this-command nil)
+        calls)
+    (unwind-protect
+        (gdev-test--with-layout
+          (let* ((origin (selected-window))
+                 (decline (lambda (buffer alist)
+                            (push (list 'regola buffer (alist-get 'verifica alist)) calls)
+                            nil))
+                 (accept (lambda (buffer alist)
+                           (push (list 'chiamante buffer (alist-get 'verifica alist)) calls)
+                           (display-buffer-same-window buffer alist)))
+                 (display-buffer-alist
+                  `((,(regexp-quote (buffer-name second)) ,decline (verifica . regola)))))
+            (set-window-buffer origin first)
+            (should (eq (display-buffer second `(,accept (verifica . chiamante))) origin))
+            (should (equal (nreverse calls)
+                           `((regola ,second regola) (chiamante ,second regola))))
+            (should (eq (window-buffer origin) second))
+            (set-window-buffer origin first)
+            (setq calls nil)
+            (let ((display-buffer-overriding-action
+                   '(display-buffer-no-window (allow-no-window . t))))
+              (should-not (display-buffer second `(,accept (verifica . chiamante))))
+              (should-not calls)
+              (should (eq (window-buffer origin) first)))
+            (should (eq (display-buffer second) origin))
+            (should (eq (window-buffer origin) second))))
+      (mapc #'kill-buffer (list first second)))))
+
 (ert-deftest gdev-test-ui-contract-auxiliary-fallback-keeps-excluded-panel ()
   "La vista ausiliaria usa il pannello solo quando la richiesta lo permette."
   (let ((tool (generate-new-buffer "*Strumento in primo piano*"))

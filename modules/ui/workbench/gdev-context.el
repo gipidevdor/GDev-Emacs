@@ -18,11 +18,10 @@
 (require 'mouse)
 (require 'seq)
 (require 'gdev-command-context)
+(require 'gdev-commands)
 (require 'gdev-layout)
 (require 'gdev-menu)
 
-(declare-function gdev-comparison-control-at-window "gdev-commands" (&optional window))
-(declare-function gdev-editor-document "gdev-commands" ())
 (declare-function gdev-sidebar--path-at-point "../sidebar/config" ())
 (declare-function gdev-sidebar--selection-at-point "../sidebar/config" ())
 (declare-function gdev-timeline--entry-at-point "gdev-timeline" ())
@@ -305,6 +304,14 @@ contesto (point, selection o view) e il prefisso da passare al comando.")
                            gdev-context--profiles)))
     (append gdev-context-items (cdr profile))))
 
+(defun gdev-context-symbol-items ()
+  "Restituisci le azioni contestuali di un simbolo per una vista di codice."
+  (when (derived-mode-p 'prog-mode)
+    (mapcar (pcase-lambda (`(,command ,label . ,_))
+              (vector label command `(gdev-code-symbol-action-available-p ',command)
+                      '(:target point)))
+            gdev-code-symbol-actions)))
+
 (defun gdev-context-item-command (item)
   "Restituisci il primo comando interattivo dichiarato da ITEM."
   (let ((choice (aref item 1)))
@@ -575,7 +582,8 @@ contesto (point, selection o view) e il prefisso da passare al comando.")
                             '(or (use-region-p) (not (minibufferp)))))
          target 'selection))
       (gdev-context--add-items
-       menu '(["Incolla" yank (not buffer-read-only)]
+       menu (append
+             '(["Incolla" yank (not buffer-read-only)]
               ["Confronta con un altro file…" gdev-compare-files buffer-file-name (:target view)]
               ["Confronta con il file salvato" gdev-compare-with-saved buffer-file-name (:target view)]
               ["Cronologia del file" gdev-timeline-open
@@ -586,17 +594,12 @@ contesto (point, selection o view) e il prefisso da passare al comando.")
                (and (gdev-module-p :tools 'build) buffer-file-name (derived-mode-p 'prog-mode))]
               ["Commenta" comment-line (and comment-start (not buffer-read-only)
                                            (derived-mode-p 'prog-mode 'conf-mode))]
-              ["Formatta" gdev-format-dwim (gdev-menu--can-format-p)]
-              ["Definizione" gdev-find-definition (derived-mode-p 'prog-mode)]
-              ["Tutti i riferimenti" gdev-find-references (derived-mode-p 'prog-mode)]
-              ["Vai all’implementazione" gdev-lsp-find-implementation
-               (gdev-lsp-capable-p :implementationProvider)]
-              ["Vai alla definizione del tipo" gdev-lsp-find-type-definition
-               (gdev-lsp-capable-p :typeDefinitionProvider)]
-              ["Rinomina simbolo…" gdev-lsp-rename (gdev-lsp-capable-p :renameProvider)]
-              ["Estrai selezione…" gdev-lsp-extract (and (use-region-p)
-                                                       (gdev-lsp-capable-p :codeActionProvider))]
-              ["Correzioni rapide…" gdev-lsp-quick-fix (gdev-lsp-capable-p :codeActionProvider)])
+               ["Formatta" gdev-format-dwim (gdev-menu--can-format-p)])
+             (when (gdev-context--target-position target)
+               (gdev-context-symbol-items))
+             '(["Estrai selezione…" gdev-lsp-extract (and (use-region-p)
+                                                         (gdev-lsp-capable-p :codeActionProvider))]
+               ["Correzioni rapide…" gdev-lsp-quick-fix (gdev-lsp-capable-p :codeActionProvider)]))
        target 'selection))
     (gdev-context--extra-menus menu native target)
     (when (seq-some #'consp (cdr menu))

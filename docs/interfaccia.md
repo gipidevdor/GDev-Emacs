@@ -161,6 +161,10 @@ Ogni regola nasce da un difetto corretto e vale per tutta la sua classe.
   temporanea che ripristina le finestre, come il confronto, usa
   `gdev-layout-restore-configuration`: le scelte fatte nel frattempo nel
   pannello prevalgono sulla disposizione registrata all'apertura.
+- **Visualizzazione da estensioni.** Le funzioni di azione personalizzate
+  fornite a `display-buffer` ricevono il buffer e le opzioni native.
+  Se nessuna produce una finestra, il Workbench applica la disposizione
+  prevista per la vista.
 - **Chiusura.** `q`, la × e `C-x k` seguono la regola del riquadro: nel
   pannello e nella colonna ausiliaria chiudono la vista con
   `gdev-close-document`, in Esplora file, nelle attività e in Comandi

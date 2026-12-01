@@ -1161,6 +1161,15 @@ OPTIONS contiene dimensioni e parametri della destinazione."
 (defvar gdev-layout--displaying nil
   "Non nil mentre è in corso una transizione di visualizzazione.")
 
+(defconst gdev-layout--managed-display-actions
+  '(display-buffer-same-window display-buffer-reuse-window display-buffer-reuse-mode-window
+    display-buffer-in-previous-window display-buffer-use-some-window display-buffer-use-least-recent-window
+    display-buffer-pop-up-window display-buffer-below-selected display-buffer-in-direction
+    display-buffer-in-side-window display-buffer-in-atom-window display-buffer-at-bottom
+    display-buffer-pop-up-frame display-buffer-use-some-frame display-buffer-full-frame
+    display-buffer-in-child-frame display-buffer-no-window)
+  "Azioni di disposizione ricondotte alle destinazioni del Workbench.")
+
 (defun gdev-layout--display-advice (display buffer &optional action frame)
   "Instrada le richieste di DISPLAY nella finestra di lavoro corrente."
   (let* ((candidate (get-buffer buffer))
@@ -1176,14 +1185,17 @@ OPTIONS contiene dimensioni e parametri della destinazione."
                                    '(((inhibit-same-window . t))))
                                  (list (cdr display-buffer-base-action)
                                        (cdr display-buffer-fallback-action)))))
-         (placement (seq-some (lambda (entry)
-                                (let ((functions (car entry)))
-                                  (if (functionp functions) functions (car-safe functions))))
-                              actions))
+         (functions (cl-loop for entry in actions
+                             for function = (car entry)
+                             append (if (functionp function) (list function) function)))
+         (placement (seq-find (lambda (function)
+                                (memq function gdev-layout--managed-display-actions))
+                              functions))
          (background (and (alist-get 'allow-no-window options)
-                          (seq-some (lambda (entry)
-                                      (memq #'display-buffer-no-window (ensure-list (car entry))))
-                                    actions))))
+                          (memq #'display-buffer-no-window functions)))
+         (custom (seq-remove (lambda (function)
+                               (memq function gdev-layout--managed-display-actions))
+                             functions)))
     (cond
      ((or (not candidate) (frame-parent) (eq (frame-parameter nil 'minibuffer) 'only))
       (funcall display buffer action frame))
@@ -1193,16 +1205,17 @@ OPTIONS contiene dimensioni e parametri della destinazione."
         (let (;; L'azione vale per questa chiamata: `list-processes' può
               ;; richiamare `display-buffer' mentre prepara il contenuto.
               (layout-action
-               `(gdev-layout--display (gdev-layout-action . ,action)
-                                      (gdev-layout-placement . ,placement)
-                                      ,@options))
+               `((,@custom gdev-layout--display)
+                 (gdev-layout-action . ,action)
+                 (gdev-layout-placement . ,placement)
+                 ,@options))
               (gdev-layout--displaying t)
               (display-buffer-overriding-action nil)
               (display-buffer-alist nil)
               (display-buffer-base-action nil)
               (display-buffer-fallback-action nil)
               (special-display-function nil))
-          (funcall display candidate layout-action)))))))
+          (funcall display candidate layout-action frame)))))))
 
 (define-derived-mode gdev-layout-empty-mode special-mode "Spazio di lavoro"
   "Vista iniziale quando il cruscotto è disattivato."

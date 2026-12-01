@@ -440,18 +440,21 @@ Con ASK chiedi conferma quando non c'è una scelta univoca o PREFERRED."
                       candidates nil t)))))
     (if (and ask choice) (gdev-build--put key choice root) choice)))
 
-(defun gdev-cmake--context (root &optional ask action)
-  "Risolvi la cartella e le preimpostazioni CMake di ROOT per ACTION."
+(defun gdev-cmake--context (root &optional ask action declared-preset)
+  "Risolvi la cartella e le preimpostazioni CMake di ROOT per ACTION.
+DECLARED-PRESET è una scelta esplicita del profilo di progetto."
   (let* ((groups (unless (eq action 'configure) (gdev-cmake--presets "all" root)))
          (available (if groups (alist-get "configure" groups nil nil #'equal)
                       (gdev-cmake--presets "configure" root ask)))
          (files (when available (gdev-cmake--preset-files root)))
          (entries (gdev-cmake--entries "configure" files))
-         (name (gdev-cmake--choose "configure" available root ask))
+         (name (if declared-preset
+                   (car (member declared-preset available))
+                 (gdev-cmake--choose "configure" available root ask)))
          (selected (gdev-cmake--entry name entries))
-         (type (and name (gdev-build--get :cmake-preset-type root)))
+         (type (and name (not declared-preset) (gdev-build--get :cmake-preset-type root)))
          (binary (cdr (gdev-cmake--field 'binaryDir selected entries))))
-    (unless (and available (not name))
+    (unless (and (or available declared-preset) (not name))
       (let* ((folder
               (cond (type (expand-file-name (concat name "/" type)
                                             (expand-file-name "build-gdev/" root)))
@@ -492,6 +495,28 @@ Con ASK chiedi conferma quando non c'è una scelta univoca o PREFERRED."
               (when-let* ((configuration (cdr (gdev-cmake--field 'configuration entry items))))
                 (setq context (plist-put context (intern (concat ":" kind "-configuration")) configuration))))))
         context))))
+
+(defun gdev-cmake--profile-preset (root)
+  "Leggi il preset di configurazione CMake del profilo attivo in ROOT."
+  (let* ((profile (cdr (gdev-launch-selected root)))
+         (argv (plist-get profile :configure)))
+    (when (and argv (equal (file-name-nondirectory (car argv)) "cmake")
+               (equal (file-name-as-directory (expand-file-name (or (plist-get profile :cwd) ".") root))
+                      root))
+      (cl-loop for (option . rest) on (cdr argv)
+               when (equal option "--preset") return (car rest)
+               when (string-prefix-p "--preset=" option) return (substring option 9)))))
+
+(defun gdev-cmake-compilation-database ()
+  "Restituisci la cartella del database CMake attivo per il documento.
+Usa la radice della compilazione e rispetta la scelta corrente, senza chiedere
+un preset o configurare il progetto. Restituisci nil se il database manca."
+  (when-let* ((root (gdev-build--root))
+              ((file-regular-p (expand-file-name "CMakeLists.txt" root)))
+              (context (gdev-cmake--context root nil 'configure (gdev-cmake--profile-preset root)))
+              (directory (plist-get context :directory))
+              ((file-regular-p (expand-file-name "compile_commands.json" directory))))
+    directory))
 
 (defun gdev-cmake--cached-source (directory)
   "Leggi dal cache di DIRECTORY la cartella sorgente configurata."
@@ -623,28 +648,29 @@ il valore predefinito è quella di `gdev-build--root'."
 
 (defun gdev-cmake-build-command (&optional target context configuration)
   "Restituisci il comando di compilazione di TARGET per CONTEXT e CONFIGURATION."
-  (let ((context (or context (gdev-cmake--context (gdev-build--root) t 'build))))
+  (let* ((context (or context (gdev-cmake--context (gdev-build--root) t 'build)))
+         (preset (plist-get context :build)))
     (gdev-command-line
      "cmake" "--build"
-     (if-let* ((preset (plist-get context :build)))
+     (if preset
          (list "--preset" preset)
        (file-local-name (plist-get context :directory)))
      (and target (list "--target" target))
      (when-let* ((type (or configuration (plist-get context :type)))) (list "--config" type))
-     "--parallel" (gdev-build--jobs))))
+     (unless preset (list "--parallel" (gdev-build--jobs))))))
 
 (defun gdev-cmake-test-command (&optional context)
   "Restituisci il comando di esecuzione dei test CTest per CONTEXT."
   (let ((context (or context (gdev-cmake--context (gdev-build--root) t 'test))))
-    (gdev-command-line
-     "ctest" "--output-on-failure" "-j" (gdev-build--jobs)
-     (if-let* ((preset (plist-get context :test)))
-         (list "--preset" preset)
-       (list "--test-dir" (file-local-name (plist-get context :directory))))
-     (when-let* ((configuration (or (plist-get context :type)
-                                    (plist-get context :test-configuration)
-                                    (plist-get context :build-configuration))))
-       (list "-C" configuration)))))
+    (if-let* ((preset (plist-get context :test)))
+        (gdev-command-line "ctest" "--preset" preset)
+      (gdev-command-line
+       "ctest" "--output-on-failure" "-j" (gdev-build--jobs)
+       "--test-dir" (file-local-name (plist-get context :directory))
+       (when-let* ((configuration (or (plist-get context :type)
+                                      (plist-get context :test-configuration)
+                                      (plist-get context :build-configuration))))
+         (list "-C" configuration))))))
 
 (defun gdev-cmake--command (action root context)
   "Prepara il flusso CMake per ACTION in ROOT."
@@ -818,7 +844,9 @@ Il valore predefinito di ROOT è la radice di `gdev-build--root'."
           (gdev-build--generated-command root action "Build" "perl Build.PL"
                                          (pcase action ('build "./Build") ('test "./Build test") ('clean "./Build clean"))))
          (`(perl-prove test) (gdev-command-line "prove" "-lr" "-j" jobs "t"))
-         (`(perl-prove build) "find lib -name '*.pm' -exec perl -Ilib -c {} \\;")
+         (`(perl-prove build)
+          ;; Con -exec … {} + anche find fallisce se il controllo di un modulo fallisce.
+          "find lib -name '*.pm' -exec sh -c 'for modulo do perl -Ilib -c \"$modulo\" || exit $?; done' sh {} +")
          (`(deno build) "deno task build")
          (`(deno test) "deno test")
          (`(node build) "npm run build")
