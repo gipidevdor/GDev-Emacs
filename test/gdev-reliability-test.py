@@ -59,7 +59,6 @@ def snapshot(root):
     if not path.exists():
         return {}
     with contextlib.closing(sqlite3.connect(f"file:{path}?mode=rw", uri=True)) as db:
-        db.execute("pragma query_only=on")
         # La riapertura consente a SQLite di recuperare il journal dopo il crash.
         db.execute("pragma query_only=on")
         if db.execute("pragma integrity_check").fetchall() != [("ok",)]:

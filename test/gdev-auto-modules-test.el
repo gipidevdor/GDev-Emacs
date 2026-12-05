@@ -160,6 +160,20 @@
       (gdev-auto-modules-release second)
       (should-not (gdev-handler :run 'text-mode)))))
 
+(ert-deftest gdev-test-auto-modules-mode-installation-failure-withdraws-capabilities ()
+  (gdev-auto-test--fixture
+    (cl-letf (((symbol-function 'gdev-auto-modules--install-modes)
+               (lambda (_module) (error "Installazione interrotta"))))
+      (should-error (gdev-auto-modules-acquire :lang 'fixture 'documento)))
+    (should-not (gdev-module-status :lang 'fixture))
+    (should-not (gdev-handler :run 'gdev-auto-test-mode))
+    (should-not (assoc "fixture" gdev-doctor-checks))
+    (should-not gdev-auto-modules--entries)
+    (should (zerop (hash-table-count gdev-auto-modules--owners)))
+    (gdev-with-auto-module (:lang 'fixture)
+      (should (eq #'ignore (gdev-handler :run 'gdev-auto-test-mode))))
+    (should-not (gdev-handler :run 'gdev-auto-test-mode))))
+
 (ert-deftest gdev-test-auto-modules-nested-initialization-keeps-independent-owner ()
   (gdev-auto-test--fixture
     (gdev-auto-test--module root 'second "(gdev-set-runner 'text-mode :run #'ignore)\n")

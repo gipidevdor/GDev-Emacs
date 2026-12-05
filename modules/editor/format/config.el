@@ -46,6 +46,8 @@
   (let ((process gdev-format--process))
     (setq gdev-format--process nil)
     (remove-hook 'after-change-functions #'gdev-format--changed t)
+    (remove-hook 'kill-buffer-hook #'gdev-format--cancel t)
+    (remove-hook 'change-major-mode-hook #'gdev-format--cancel t)
     (when (process-live-p process) (delete-process process))))
 
 (defun gdev-format--changed (&rest _changes)
@@ -59,7 +61,15 @@
   "Rilascia il buffer OUTPUT e la cartella temporanea DIRECTORY."
   (unwind-protect
       (when (buffer-live-p output) (kill-buffer output))
-    (when (file-directory-p directory) (delete-directory directory t))))
+    (when (and directory (file-directory-p directory))
+      (delete-directory directory t))))
+
+(defun gdev-format--failure-detail (errors status)
+  "Leggi il messaggio in ERRORS, oppure descrivi lo stato STATUS."
+  (let ((detail (string-trim (or (gdev-read-file-contents errors) ""))))
+    (if (string-empty-p detail)
+        (format "Formattazione non riuscita (%s)" status)
+      detail)))
 
 (defun gdev-format--start (program arguments)
   "Formatta il testo corrente con PROGRAM e ARGUMENTS in un processo separato."
@@ -71,13 +81,13 @@
          (mode major-mode)
          (beg (point-min))
          (end (point-max))
-         (directory (make-temp-file "gdev-format-" t))
-         (input (expand-file-name "input" directory))
-         (errors (expand-file-name "errors" directory))
-         (output (generate-new-buffer " *gdev-format*"))
-         process)
+         directory input errors output process installed)
     (unwind-protect
         (progn
+          (setq directory (make-temp-file "gdev-format-" t)
+                input (expand-file-name "input" directory)
+                errors (expand-file-name "errors" directory)
+                output (generate-new-buffer " *gdev-format*"))
           (let ((coding-system-for-write (or coding-system-for-write
                                              (cdr default-process-coding-system))))
             (write-region beg end input nil 'silent))
@@ -100,7 +110,7 @@
           (add-hook 'after-change-functions #'gdev-format--changed nil t)
           (set-process-sentinel
            process
-           (lambda (child _event)
+           (lambda (child event)
              (when (and (memq (process-status child) '(exit signal failed))
                         (not (process-get child 'gdev-format--handled)))
                (process-put child 'gdev-format--handled t)
@@ -113,7 +123,7 @@
                           ((not (and (eq (process-status child) 'exit)
                                      (zerop (process-exit-status child))))
                            (message "%s: %s" program
-                                    (string-trim (or (gdev-read-file-contents errors) "Formattazione non riuscita"))))
+                                    (gdev-format--failure-detail errors (string-trim event))))
                           ((and (= tick (buffer-chars-modified-tick))
                                 (equal file buffer-file-name) (eq mode major-mode)
                                 (= beg (point-min)) (= end (point-max))
@@ -125,9 +135,17 @@
           (when-let* ((event (process-get process 'gdev-format--pending-event)))
             (process-put process 'gdev-format--pending-event nil)
             (funcall (process-sentinel process) process event))
+          (setq installed t)
           process)
-      (unless process
-        (gdev-format--release output directory)))))
+      (unless installed
+        (unwind-protect
+            (when (and process (buffer-live-p source))
+              (with-current-buffer source
+                (when (eq process gdev-format--process)
+                  (gdev-format--cancel))))
+          (unwind-protect
+              (when (process-live-p process) (delete-process process))
+            (gdev-format--release output directory)))))))
 
 (defun gdev-format-with-program (program &rest arguments)
   "Passa l'area di testo a PROGRAM ARGUMENTS e lo sostituisce con il risultato.
@@ -146,16 +164,18 @@ manuale locale restituisce il processo, che applica il risultato a fine lavoro."
   (let ((output (generate-new-buffer " *gdev-format*"))
         (errors (make-temp-file "gdev-format")))
     (unwind-protect
-        (if (zerop (apply #'call-process-region (point-min) (point-max)
-                          program nil (list output errors) nil arguments))
-            (progn (with-suppressed-warnings ((obsolete replace-buffer-contents))
-                     (replace-buffer-contents output 3))
-                   t)
-          (let ((dettaglio (string-trim (gdev-read-file-contents errors))))
-            (if gdev-format--errore-processo
-                (user-error "%s non riuscito: %s" program dettaglio)
-              (message "%s: %s" program dettaglio)))
-          nil)
+        (let ((status (apply #'call-process-region (point-min) (point-max)
+                             program nil (list output errors) nil arguments)))
+          (if (eq status 0)
+              (progn
+                (with-suppressed-warnings ((obsolete replace-buffer-contents))
+                  (replace-buffer-contents output 3))
+                t)
+            (let ((detail (gdev-format--failure-detail errors status)))
+              (if gdev-format--errore-processo
+                  (user-error "%s non riuscito: %s" program detail)
+                (message "%s: %s" program detail)))
+            nil))
       (kill-buffer output)
       (delete-file errors))))
 

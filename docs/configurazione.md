@@ -81,7 +81,8 @@ riquadri e delle aree di testo. Le configurazioni che usano `popup` attivano lo 
 `.elc` vengono salvati accanto ai sorgenti. Se modifichi un `.el`, al prossimo
 avvio Emacs carica il sorgente più recente. Dopo un aggiornamento, esegui
 `gdev compile --native` per rigenerare il codice compilato.
-`gdev clean` rimuove i file compilati.
+`gdev clean` rimuove il bytecode `.elc` dal checkout e dalla configurazione
+privata attiva.
 
 `GDEV_STATE_DIR` cambia la cartella di stato. Puoi usarne una separata
 per eseguire prove in un'istanza isolata. `GDEV_TOOLS_DIR` cambia la cartella

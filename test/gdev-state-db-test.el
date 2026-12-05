@@ -262,6 +262,22 @@
         (gdev-scoped-options-set 'project-type first 'fill-column nil t)
         (should (= fill-column 90))))))
 
+(ert-deftest gdev-test-preferences-sqlite-project-precedence-follows-canonical-roots ()
+  (gdev-test-db--profile
+    (let* ((outer (expand-file-name "reale/" gdev-state-directory))
+           (inner (expand-file-name "figlio/" outer))
+           (alias (expand-file-name "collegamento-dal-nome-lungo" gdev-state-directory)))
+      (make-directory inner t)
+      (make-symbolic-link (directory-file-name outer) alias)
+      (gdev-scoped-options-set 'project alias 'fill-column 90)
+      (gdev-scoped-options-set 'project inner 'fill-column 120)
+      (with-temp-buffer
+        (gdev-scoped-options-apply inner)
+        (should (= fill-column 120))
+        (gdev-scoped-options-set 'project inner 'fill-column nil t)
+        (gdev-scoped-options-apply inner)
+        (should (= fill-column 90))))))
+
 (ert-deftest gdev-test-state-db-simultaneous-session-preferences ()
   (gdev-test-db--profile
     (let ((gdev-scoped-options--identity "prima"))
@@ -275,6 +291,26 @@
       (gdev-session-db-save '(:tabs ((:name "Prima"))) "corrente")
       (should (equal (plist-get (gdev-session-db-read "corrente") :preferenze)
                      '(("fill-column" . 81)))))))
+
+(ert-deftest gdev-test-state-db-session-writes-preserve-project-preferences-on-cold-profile ()
+  (gdev-test-db--profile
+    (let ((root gdev-state-directory)
+          (entries '(("fill-column" . 100))))
+      (gdev-state-db-set "preferenze_progetto" root "fill-column" 120)
+      (should (equal (gdev-scoped-options-replace-session entries) entries))
+      (with-temp-buffer
+        (gdev-scoped-options-apply root)
+        (should (= fill-column 120)))
+      (gdev-session-db-save '(:tabs ((:name "Prima"))) "corrente")
+      (gdev-scoped-options-replace-session '(("fill-column" . 90)))
+      (let ((gdev-scoped-options--profile nil)
+            (gdev-scoped-options--projects nil)
+            (gdev-scoped-options--session nil))
+        (gdev-session-db-resume (gdev-session-db-read "corrente") nil)
+        (with-temp-buffer
+          (gdev-scoped-options-apply root)
+          (should (= fill-column 120)))
+        (should (equal (gdev-scoped-options-session) entries))))))
 
 (ert-deftest gdev-test-state-db-native-histories-round-trip ()
   (require 'recentf)

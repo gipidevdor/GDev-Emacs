@@ -159,16 +159,19 @@ ripiega su `ff-find-other-file'."
 
 (defun gdev-cc-check-format-version (program)
   "Richiedi a PROGRAM la versione fissata dal progetto, prima di modificare testo."
-  (when-let* ((root (locate-dominating-file (or buffer-file-name default-directory) ".clang-format-version")))
-    (let ((expected (string-trim (with-temp-buffer
-                                  (insert-file-contents (expand-file-name ".clang-format-version" root)) (buffer-string)))))
+  (when-let* ((file ".clang-format-version")
+              (root (locate-dominating-file (or buffer-file-name default-directory) file)))
+    (let ((expected (string-trim (or (gdev-read-file-contents (expand-file-name file root)) ""))))
       (unless (string-match-p "\\`[0-9]+\\(?:\\.[0-9]+\\)+\\'" expected)
         (user-error "Versione clang-format del progetto non valida"))
-      (with-temp-buffer
-        (unless (and (eq 0 (process-file program nil t nil "--version"))
-                     (string-match "version \\([0-9]+\\(?:\\.[0-9]+\\)+\\)" (buffer-string))
-                     (equal expected (match-string 1 (buffer-string))))
-          (user-error "Il progetto richiede clang-format %s; controlla %s e gli strumenti locali" expected program))))))
+      (gdev-inherit-environment
+       (lambda ()
+         (with-temp-buffer
+           (unless (and (eq 0 (process-file program nil t nil "--version"))
+                        (string-match "version \\([0-9]+\\(?:\\.[0-9]+\\)+\\)" (buffer-string))
+                        (equal expected (match-string 1 (buffer-string))))
+             (user-error "Il progetto richiede clang-format %s; controlla %s e gli strumenti locali"
+                         expected program))))))))
 
 (defun gdev-cc-clang-format ()
   "Formatta l'area di testo con clang-format e il .clang-format del progetto.

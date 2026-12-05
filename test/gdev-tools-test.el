@@ -372,6 +372,49 @@
               (should (member (concat "-I" (expand-file-name "lib" root)) perl-flymake-command)))))
       (delete-directory root t))))
 
+(defvar gdev-perl--language-server-cache)
+
+(ert-deftest gdev-test-perl-language-server-follows-project-include-path ()
+  "Lo stesso Perl trova librerie diverse secondo ambiente e cartella del buffer."
+  (skip-unless (file-executable-p "/bin/sh"))
+  (let ((use-package-ensure-function #'ignore))
+    (load (gdev-module-file :lang 'perl ".el") nil t t))
+  (let* ((root (file-name-as-directory (make-temp-file "gdev-perl-inc-" t)))
+         (program (expand-file-name "perl" root))
+         (project (expand-file-name "progetto/" root))
+         (library (expand-file-name "librerie/" project))
+         (exec-path (list root))
+         (gdev-perl--language-server-cache (make-hash-table :test #'equal)))
+    (unwind-protect
+        (progn
+          (make-directory (expand-file-name "Perl" library) t)
+          (write-region "" nil (expand-file-name "Perl/LanguageServer.pm" library) nil 'silent)
+          (with-temp-file program
+            (insert "#!/bin/sh\nlibraries=\"${PERL5LIB:-$PERLLIB}\"\n"
+                    "test -n \"$libraries\" && test -f \"$libraries/Perl/LanguageServer.pm\"\n"))
+          (set-file-modes program #o700)
+          (with-temp-buffer
+            (setq default-directory root)
+            (setq-local process-environment (copy-sequence process-environment))
+            (setenv "PERLLIB" nil)
+            (setenv "PERL5LIB" "librerie")
+            (should-not (gdev-perl-language-server-p))
+            (setq default-directory project)
+            (should (gdev-perl-language-server-p))
+            (setq default-directory root)
+            (should-not (gdev-perl-language-server-p))
+            (setenv "PERL5LIB" library)
+            (should (gdev-perl-language-server-p))
+            (setenv "PERL5LIB" "")
+            (setenv "PERLLIB" "librerie")
+            (should-not (gdev-perl-language-server-p))
+            (setq default-directory project)
+            (should (gdev-perl-language-server-p))
+            (setq default-directory root)
+            (setenv "PERLLIB" library)
+            (should (gdev-perl-language-server-p))))
+      (delete-directory root t))))
+
 (ert-deftest gdev-test-clangd-is-looked-up-when-the-server-starts ()
   "Il clangd del progetto, nel percorso del buffer, vince su quello globale."
   (let ((use-package-ensure-function #'ignore))

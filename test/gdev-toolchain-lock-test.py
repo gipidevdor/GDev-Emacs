@@ -162,6 +162,21 @@ esac\n""")
         self.assertFalse((self.home / ".config").exists())
         self.assertFalse((self.home / ".local").exists())
 
+    def test_verifying_null_lock_preserves_it_and_blocks_locked_bootstrap(self):
+        self.lock.write_text("null\n")
+        self.perl_metadata.unlink()
+        result = self.tool("verify", "--require-complete")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Formato del lock non supportato", result.stderr)
+        self.assertEqual("null\n", self.lock.read_text())
+        result = self.bootstrap("--locked", str(self.lock))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("nessuna installazione o collegamento", result.stderr)
+        self.assertEqual("null\n", self.lock.read_text())
+        self.assertFalse(self.log.exists())
+        self.assertFalse((self.home / ".config").exists())
+        self.assertFalse((self.home / ".local").exists())
+
     def test_locked_bootstrap_requires_a_complete_profile(self):
         (self.root / "Brewfile").write_text('brew "missing"\n')
         self.assert_ok(self.tool("capture"))

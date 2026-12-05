@@ -882,19 +882,6 @@ nuovo albero; il motore gestisce poi l'invalidazione dei propri metadati."
     (gdev-auto-modules-call-for-project
      root (lambda () (car (gdev-build--command-scope action root))))))
 
-(defun gdev-build--outermost (directory project markers)
-  "Trova la cartella più esterna con MARKERS tra DIRECTORY e PROJECT.
-PROJECT è escluso.  In CMake e Meson anche le sottocartelle hanno il loro
-file: la radice della compilazione è la più esterna, non la più vicina."
-  (let ((directory (file-name-as-directory (expand-file-name directory)))
-        (project (file-name-as-directory (expand-file-name project)))
-        found)
-    (while (and (string-prefix-p project directory) (not (equal directory project)))
-      (when (apply #'gdev-project-file-exists-p directory markers)
-        (setq found directory))
-      (setq directory (file-name-directory (directory-file-name directory))))
-    found))
-
 (defun gdev-build--root ()
   "Restituisce la cartella del progetto scelta dal linguaggio attivo."
   (let ((default-directory (gdev-default-directory)))

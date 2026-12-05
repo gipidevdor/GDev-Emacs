@@ -68,21 +68,33 @@ Considera anche le sottocartelle."
         original)))
 
 (defun gdev-scoped-options-refresh ()
-  "Rileggi il catalogo del profilo con una sola transazione."
-  (let (projects types)
+  "Rileggi il catalogo e, al cambio di profilo, le preferenze di sessione."
+  (let* ((profile (gdev-state-db-file))
+         (load-session (not (equal profile gdev-scoped-options--profile)))
+         projects types session)
     (gdev-state-db-with (db)
       (pcase-dolist (`(,id ,kind ,ref)
-                     (sqlite-select db "SELECT id,tipo,riferimento FROM ambito WHERE tipo IN ('preferenze_progetto','preferenze_tipo_progetto') ORDER BY length(riferimento)"))
+                     (sqlite-select db
+                                    "SELECT id,tipo,riferimento FROM ambito
+ WHERE tipo IN ('preferenze_progetto','preferenze_tipo_progetto')
+ ORDER BY length(riferimento)"))
         (when-let* ((entries (gdev-state-db--entries db id)))
-          (let ((options (cons (if (equal kind "preferenze_progetto") (gdev-scoped-options--canonical-directory ref) ref) (mapcar (lambda (entry) (cons (intern (car entry)) (cdr entry))) entries))))
-            (if (equal kind "preferenze_progetto") (push options projects) (push options types))))))
-    (unless (equal gdev-scoped-options--profile (gdev-state-db-file))
-      (setq gdev-scoped-options--session
-            (gdev-state-db-with (db)
-              (let ((scope (or (gdev-state-db--scope db "preferenze_sessione" gdev-scoped-options--identity)
-                               (caar (sqlite-select db "SELECT id_ambito FROM ultime_preferenze_sessione WHERE unico=1")))))
-                (gdev-state-db--entries db scope)))))
-    (setq gdev-scoped-options--profile (gdev-state-db-file)
+          (let ((options (mapcar (pcase-lambda (`(,name . ,value))
+                                   (cons (intern name) value))
+                                 entries)))
+            (if (equal kind "preferenze_progetto")
+                (push (cons (gdev-scoped-options--canonical-directory ref) options) projects)
+              (push (cons ref options) types)))))
+      (when load-session
+        (let ((scope (or (gdev-state-db--scope db "preferenze_sessione" gdev-scoped-options--identity)
+                         (caar (sqlite-select db "SELECT id_ambito FROM ultime_preferenze_sessione WHERE unico=1")))))
+          (setq session (gdev-state-db--entries db scope)))))
+    ;; La precedenza usa i percorsi canonici, anche per riferimenti salvati
+    ;; con un collegamento simbolico dal nome più lungo della radice reale.
+    (setq projects (sort projects :key (lambda (entry) (length (car entry))) :lessp #'>))
+    (when load-session
+      (setq gdev-scoped-options--session session))
+    (setq gdev-scoped-options--profile profile
           gdev-scoped-options--projects projects
           gdev-scoped-options--types types)))
 
@@ -95,8 +107,13 @@ Considera anche le sottocartelle."
   "Pubblica le preferenze di questa istanza e il riferimento per il prossimo avvio."
   (gdev-state-db-with (db t)
     (gdev-scoped-options--write-session db entries))
-  (setq gdev-scoped-options--profile (gdev-state-db-file)
-        gdev-scoped-options--session entries))
+  (gdev-scoped-options--remember-session entries))
+
+(defun gdev-scoped-options--remember-session (entries)
+  "Aggiorna le preferenze di sessione quando il profilo è già in memoria."
+  (when (equal gdev-scoped-options--profile (gdev-state-db-file))
+    (setq gdev-scoped-options--session entries))
+  entries)
 
 (defun gdev-scoped-options--write-session (db entries)
   (let ((scope (gdev-state-db--scope db "preferenze_sessione" gdev-scoped-options--identity t)))

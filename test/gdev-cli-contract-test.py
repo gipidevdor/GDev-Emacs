@@ -782,6 +782,23 @@ class CliContracts(unittest.TestCase):
         self.env.pop("EMACS")
         self.assertIn("gdev sync", self.cli().stdout)
 
+    def test_cli_help_uses_the_same_signatures_as_usage_errors(self):
+        help_output = self.cli("help").stdout
+        self.assertIn("gdev [--profile NOME]", help_output)
+        self.assertIn("gdev emacs [ARGOMENTI]", help_output)
+        self.assertIn("gdev agente", help_output)
+        for command in ("compile", "sync", "upgrade", "fork-merge", "rollback",
+                        "bench", "stato", "assurance", "clean"):
+            with self.subTest(command=command):
+                result = self.cli(command, "--sconosciuto", check=False)
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                signature = result.stdout.strip().removeprefix("Uso: ")
+                self.assertIn(f"\n  {signature}\n", help_output)
+        result = self.cli("assurance", check=False)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("gdev assurance status", result.stdout)
+        self.assertIn("procedure-run", result.stdout)
+
     def test_cli_dispatches_the_documented_maintenance_signatures(self):
         form = """(dolist (arguments '(
                              ("install") ("install" "--global-launchers")

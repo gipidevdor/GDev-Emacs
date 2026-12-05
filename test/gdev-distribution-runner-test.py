@@ -132,6 +132,70 @@ class DistributionRunnerContracts(unittest.TestCase):
             after = runner.snapshot(self.directory / "after")
         self.assertNotEqual(before, after)
 
+    def test_snapshot_keeps_renames_and_deletions_with_the_git_baseline(self):
+        deleted = self.source / "lisp/deleted.el"
+        deleted.write_text(";; file to delete\n")
+        (self.source / ".gitignore").write_text("*.elc\n")
+        self.init_git()
+        original = self.source / "lisp/core.el"
+        renamed = original.with_name("new name.el")
+        original.rename(renamed)
+        deleted.unlink()
+        renamed.with_suffix(".elc").write_bytes(b"bytecode ignored")
+        copy = self.directory / "snapshot"
+        with patch.object(runner, "ROOT", self.source):
+            runner.snapshot(copy)
+        self.assertEqual((copy / renamed.relative_to(self.source)).read_bytes(), renamed.read_bytes())
+        for absent in (original, deleted, renamed.with_suffix(".elc")):
+            self.assertFalse((copy / absent.relative_to(self.source)).exists())
+        for arguments in (("rev-parse", "HEAD"), ("status", "--porcelain")):
+            self.assertEqual(self.git(*arguments).stdout, subprocess.check_output(
+                ["git", "-C", str(copy), *arguments], text=True))
+
+    def test_snapshot_copies_working_tree_file_and_directory_replacements(self):
+        directory = self.source / "was-directory"
+        directory.mkdir()
+        tracked = directory / "tracked"
+        tracked.write_text("old child\n")
+        regular = self.source / "was-file"
+        regular.write_text("old file\n")
+        self.init_git()
+        tracked.unlink()
+        directory.rmdir()
+        directory.write_text("new file\n")
+        regular.unlink()
+        regular.mkdir()
+        (regular / "new-child").write_text("new child\n")
+        copy = self.directory / "snapshot"
+        with patch.object(runner, "ROOT", self.source):
+            runner.snapshot(copy)
+        self.assertEqual("new file\n", (copy / "was-directory").read_text())
+        self.assertEqual("new child\n", (copy / "was-file/new-child").read_text())
+
+    def test_snapshot_preserves_symlink_without_copying_tracked_descendants(self):
+        directory = self.source / "linked"
+        directory.mkdir()
+        tracked = directory / "tracked"
+        tracked.write_text("former tracked file\n")
+        self.init_git()
+        tracked.unlink()
+        directory.rmdir()
+        outside = self.directory / "outside"
+        outside.mkdir()
+        external = outside / "tracked"
+        external.write_text("external file\n")
+        directory.symlink_to(outside, target_is_directory=True)
+        first_copy = self.directory / "first"
+        second_copy = self.directory / "second"
+        with patch.object(runner, "ROOT", self.source):
+            before = runner.snapshot(first_copy)
+            external.write_text("external file changed after capture\n")
+            after = runner.snapshot(second_copy)
+        self.assertEqual(before, after)
+        self.assertEqual(outside, (first_copy / "linked").readlink())
+        self.assertEqual(outside, (second_copy / "linked").readlink())
+        self.assertEqual("external file changed after capture\n", external.read_text())
+
     def test_grammar_cache_selection_keeps_profiles_and_ignores_recursive_links(self):
         base = self.directory / "state"
         grammar = base / "profiles/laboratorio/tree-sitter/core.so"

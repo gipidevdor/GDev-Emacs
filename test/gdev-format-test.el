@@ -15,6 +15,7 @@
 (require 'ert)
 (require 'cl-lib)
 (defvar eglot--managed-mode)
+(defvar gdev-format--errore-processo)
 (defvar native-comp-enable-subr-trampolines)
 
 (defun gdev-format-test--wait (process)
@@ -211,6 +212,39 @@
       (should (equal (directory-files root nil nil t) before))
       (should (equal (buffer-string) "prova\n")))))
 
+(ert-deftest gdev-test-behavior-format-rolls-back-incomplete-process-setup ()
+  "Errori e annullamenti dopo l'avvio liberano il processo e i suoi dati."
+  (gdev-format-test--with-formatter
+    (let ((original (symbol-function 'set-process-sentinel))
+          (native-comp-enable-subr-trampolines nil)
+          (before (directory-files root nil nil t)))
+      (dolist (failure '(error quit))
+        (let (child output)
+          (unwind-protect
+              (progn
+                (cl-letf (((symbol-function 'set-process-sentinel)
+                           (lambda (process sentinel)
+                             (if (equal (process-name process) "gdev-format")
+                                 (progn
+                                   (setq child process output (process-buffer process))
+                                   (signal failure nil))
+                               (funcall original process sentinel)))))
+                  (should (eq failure
+                              (condition-case err
+                                  (progn (call-interactively #'gdev-format-buffer) nil)
+                                ((error quit) (car err))))))
+                (should (processp child))
+                (should-not (process-live-p child))
+                (should-not (buffer-live-p output))
+                (should-not gdev-format--process)
+                (should-not (memq #'gdev-format--cancel kill-buffer-hook))
+                (should-not (memq #'gdev-format--cancel change-major-mode-hook))
+                (should-not (memq #'gdev-format--changed after-change-functions))
+                (should (equal (directory-files root nil nil t) before))
+                (should (equal (buffer-string) "prova\n")))
+            (when (process-live-p child) (delete-process child))
+            (when (buffer-live-p output) (kill-buffer output))))))))
+
 (ert-deftest gdev-test-behavior-format-failed-command-preserves-source ()
   "Un'uscita non riuscita conserva il testo e consegna l'errore una volta."
   (gdev-format-test--with-formatter
@@ -233,6 +267,23 @@
           (funcall (process-get process 'gdev-format-test-sentinel) process "finished\n")
           (should (= 1 (length messages)))
           (should (equal (buffer-string) "prova\n")))))))
+
+(ert-deftest gdev-test-behavior-format-synchronous-signal-preserves-source ()
+  "Un processo terminato da un segnale segue la normale gestione degli errori."
+  (skip-unless (file-executable-p "/bin/sh"))
+  (load (gdev-module-file :editor 'format ".el") nil t t)
+  (with-temp-buffer
+    (insert "prova\n")
+    (should-not (gdev-format-with-program
+                 "/bin/sh" "-c" "printf parziale; kill -TERM $$"))
+    (let ((gdev-format--errore-processo t))
+      (should (string-match-p
+               "ERRORE-FORMAT"
+               (cadr (should-error
+                      (gdev-format-with-program
+                       "/bin/sh" "-c" "printf ERRORE-FORMAT >&2; kill -TERM $$")
+                      :type 'user-error)))))
+    (should (equal (buffer-string) "prova\n"))))
 
 (ert-deftest gdev-test-behavior-format-early-completion-is-not-lost ()
   "Un'uscita durante l'installazione della sentinella viene consegnata."

@@ -81,21 +81,48 @@
 ;;;; Server di linguaggio
 
 ;; La voce predefinita di Eglot esegue "perl -MPerl::LanguageServer".  perl
-;; è sempre installato, quindi si cerca il modulo, una volta per ogni perl.
+;; è sempre installato, quindi si cerca il modulo per ambiente.
 ;; Trovare il file costa un semplice avvio di perl; caricare il modulo
 ;; costerebbe di più.
 (defvar gdev-perl--language-server-cache (make-hash-table :test #'equal)
-  "Per ogni eseguibile perl, se ha Perl::LanguageServer installato.")
+  "Disponibilità di Perl::LanguageServer per interprete e ambiente.")
+
+(defun gdev-perl--language-server-key (perl)
+  "Identifica i percorsi di ricerca del processo PERL in questo buffer."
+  (let* ((perl5lib (getenv "PERL5LIB"))
+         (perllib (getenv "PERLLIB"))
+         (options (getenv "PERL5OPT"))
+         (unsafe-inc (getenv "PERL_USE_UNSAFE_INC"))
+         (directory (when (or (and options (not (string-empty-p options)))
+                              unsafe-inc
+                              (seq-some (lambda (path)
+                                          (or (string-prefix-p "~" path)
+                                              (not (file-name-absolute-p path))))
+                                        (split-string (concat perl5lib path-separator perllib)
+                                                      path-separator t)))
+                      default-directory)))
+    (list perl perl5lib perllib options unsafe-inc directory)))
 
 (defun gdev-perl-language-server-p ()
-  "Restituisce non nil se il perl attivo ha Perl::LanguageServer."
+  "Restituisce non nil se il perl attivo trova Perl::LanguageServer."
   (when-let* ((perl (executable-find "perl")))
-    (let ((known (gethash perl gdev-perl--language-server-cache 'unknown)))
-      (when (eq known 'unknown)
-        (setq known (zerop (call-process perl nil nil nil "-e"
-                                         "for (@INC) { exit 0 if -f \"$_/Perl/LanguageServer.pm\" } exit 1")))
-        (puthash perl known gdev-perl--language-server-cache))
-      known)))
+    (let* ((key (gdev-perl--language-server-key perl))
+           (known (gethash key gdev-perl--language-server-cache 'unknown)))
+      (if (eq known 'unknown)
+          (let ((status (call-process perl nil nil nil "-e"
+                                      "for (@INC) { exit 0 if -f \"$_/Perl/LanguageServer.pm\" } exit 1")))
+            (when (memq status '(0 1))
+              (when (>= (hash-table-count gdev-perl--language-server-cache) 64)
+                (clrhash gdev-perl--language-server-cache))
+              (puthash key (eq status 0) gdev-perl--language-server-cache)))
+        known))))
+
+(defun gdev-perl--refresh-language-server (_root)
+  "Scarta i risultati della ricerca del server al rinnovo degli strumenti."
+  (clrhash gdev-perl--language-server-cache))
+
+(gdev-module-add-hook 'gdev-project-environment-refresh-functions
+                      #'gdev-perl--refresh-language-server)
 
 (gdev-set-handler :eglot gdev-perl-modes (list :when #'gdev-perl-language-server-p))
 (defconst gdev-perl--install-hint

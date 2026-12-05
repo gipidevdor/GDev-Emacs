@@ -89,8 +89,7 @@ Con PROTECT conserva anche la sessione non ripresa."
         (sqlite-execute db "UPDATE sessione SET nome='recupero-' || id WHERE nome='corrente' AND id!=?" (list id))
         (sqlite-execute db "UPDATE sessione SET nome='corrente' WHERE id=?" (list id)))
       (gdev-scoped-options--write-session db entries))
-    (setq gdev-scoped-options--profile (gdev-state-db-file)
-          gdev-scoped-options--session entries)
+    (gdev-scoped-options--remember-session entries)
     id))
 
 (defun gdev-session-db--read-tab (db row)

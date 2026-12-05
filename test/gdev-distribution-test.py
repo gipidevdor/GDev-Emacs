@@ -48,28 +48,32 @@ def coverage_functions(root):
 
 def snapshot(destination):
     """Include il lavoro corrente, senza bytecode/cache o file privati."""
-    subprocess.run(['git', 'clone', '--quiet', '--shared', '--no-hardlinks', str(ROOT), str(destination)], check=True)
+    subprocess.run(['git', 'clone', '--quiet', '--shared', '--no-hardlinks', '--no-checkout',
+                    str(ROOT), str(destination)], check=True)
+    # Conserva la base Git per i comandi della prova, senza scrivere l'albero
+    # di HEAD sopra il quale andrebbe risolto ogni cambio di tipo e percorso.
+    subprocess.run(['git', '-C', str(destination), 'read-tree', 'HEAD'], check=True)
     names = subprocess.check_output(['git', '-C', str(ROOT), 'ls-files', '-z', '--cached', '--others', '--exclude-standard']).split(b'\0')
     digest = hashlib.sha256()
     for raw in sorted(set(filter(None, names))):
-        name = os.fsdecode(raw)
+        name = Path(os.fsdecode(raw))
         source, target = ROOT / name, destination / name
-        if not source.exists() and not source.is_symlink():
-            if target.is_file() or target.is_symlink():
-                target.unlink()
+        # L'indice può elencare figli di una cartella sostituita da un link.
+        if any((ROOT / parent).is_symlink() or (destination / parent).is_symlink()
+               for parent in reversed(name.parents)):
             continue
+        try:
+            mode = source.lstat().st_mode
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        if stat.S_ISDIR(mode):
+            continue
+        if not (stat.S_ISREG(mode) or stat.S_ISLNK(mode)):
+            raise RuntimeError(f'Sorgente non regolare: {name}')
         target.parent.mkdir(parents=True, exist_ok=True)
-        if target.is_symlink():
-            target.unlink()
-        if source.is_symlink():
-            if target.exists():
-                target.unlink()
-            target.symlink_to(os.readlink(source))
-            content = os.fsencode(os.readlink(target))
-        else:
-            shutil.copy2(source, target)
-            content = target.read_bytes()
+        shutil.copy2(source, target, follow_symlinks=False)
         mode = target.lstat().st_mode
+        content = os.fsencode(os.readlink(target)) if stat.S_ISLNK(mode) else target.read_bytes()
         digest.update(raw + b'\0' + str(stat.S_IFMT(mode) | stat.S_IMODE(mode)).encode()
                       + b'\0' + hashlib.sha256(content).digest())
     return digest.hexdigest()

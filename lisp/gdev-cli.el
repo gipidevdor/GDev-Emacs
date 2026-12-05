@@ -7,47 +7,9 @@
 ;;; Commentary:
 
 ;; bin/gdev esegue Emacs in modalità non interattiva (batch) con questo
-;; file.  Ogni comando è una funzione `gdev-cli-COMMAND' che restituisce lo
-;; stato di uscita (nil vale 0):
-;;
-;;   gdev install [--global-launchers]
-;;                     configurazione privata da templates/, ambiente, sync;
-;;                     con un profilo, l'opzione sceglie gli ingressi globali
-;;   gdev sync [-u]    installa ciò che serve ai moduli attivi, rimuove ciò
-;;                     che non serve più, compila; -u aggiorna anche i
-;;                     pacchetti; --no-docs salta lo scaricamento della
-;;                     documentazione locale (offline). --native compila
-;;                     anche in codice nativo
-;;   gdev upgrade [--reference REF | --development]
-;;                     aggiorna a una Versione di riferimento firmata;
-;;                     --development segue invece il ramo di sviluppo
-;;   gdev fork-merge PACCHETTO BASE NUOVO prepara un merge in una copia temporanea
-;;   gdev rollback [REV] prepara una copia di recupero di una revisione Git
-;;   gdev --profile NOME COMANDO gestisce configurazione e stato del profilo
-;;   gdev [--profile NOME] emacs [ARGOMENTI] avvia Emacs con la configurazione GDev
-;;   gdev doctor [--json] diagnosi dell'ambiente, con il rimedio a ogni problema
-;;   gdev stato verifica [FILE] | copie | copia [FILE] | recupera COPIA NUOVA_CARTELLA
-;;                     verifica, copia o recupera lo stato del profilo
-;;   gdev env          salva l'ambiente dell'interprete dei comandi (shell)
-;;                     per l'Emacs grafico
-;;   gdev compile      compila il nucleo, i moduli attivi e la configurazione
-;;                     privata. --native compila e verifica il caricamento
-;;                     nativo di nucleo e moduli distribuiti; -w mostra gli avvisi
-;;   gdev clean        elimina il bytecode del progetto e dei tre file privati
-;;   gdev bench [N]    misura N volte l'avvio grafico (5 se omesso)
-;;   gdev bench flussi misura tavolozza, viste, ricerca e compilazione
-;;   gdev novita       elenca le modifiche registrate dopo l’ultimo tag v*
-;;   gdev docs         rigenera docs/keymap.md dalle mappe dei tasti
-;;   gdev audit        inventario JSON di moduli, menu, tasti e viste
-;;   gdev test         esegue i test ERT con stato e configurazione temporanei
-;;   gdev assurance SOTTOCOMANDO legge l'archivio di assicurazione del progetto
-;;                     corrente, senza modificarlo: status, list [STATO],
-;;                     show ID, verify, assess ID
-;;   gdev info         versioni, cartelle, moduli attivi
-;;   gdev agent        inventario JSON e azioni su un'istanza Emacs scelta
-;;
-;; Niente qui stampa un segreto o scrive nella copia di lavoro (checkout),
-;; tranne i file compilati (ignorati da Git) e docs/keymap.md.
+;; file.  Il registro `gdev-cli-commands' governa smistamento, sintassi e
+;; aiuto.  Ogni funzione di comando restituisce lo stato di uscita
+;; (nil vale 0).
 
 ;;; Code:
 
@@ -945,7 +907,7 @@ loro tasti.  PREFIX è la parte del tasto già percorsa."
   0)
 
 (defun gdev-cli-assurance (&rest arguments)
-  "Esegue un sottocomando di sola lettura sull'archivio di assicurazione.
+  "Interroga o aggiorna l'archivio di assicurazione secondo ARGUMENTS.
 Il nucleo carica da solo, senza moduli né pacchetti."
   (require 'gdev-assurance)
   (gdev-assurance-cli arguments))
@@ -977,29 +939,39 @@ Il nucleo carica da solo, senza moduli né pacchetti."
     (`("--reference" ,reference) (gdev-cli--operand-p reference))))
 
 (defconst gdev-cli-commands
-  '(("install" gdev-cli-install (:flags "--global-launchers"))
-    ("sync" gdev-cli-sync (:flags "-u" "--no-docs" "--native"))
+  '(("install" gdev-cli-install (:flags "--global-launchers")
+     "Prepara il profilo e sincronizza. --global-launchers sceglie il profilo anche nelle icone macOS.")
+    ("sync" gdev-cli-sync (:flags "-u" "--no-docs" "--native")
+     "Allinea pacchetti e grammatiche e compila. -u aggiorna i pacchetti privati. --no-docs salta i manuali offline.")
     ("upgrade" gdev-cli-upgrade
-     (:arguments "[--reference REF | --development]" gdev-cli--upgrade-arguments-p))
+     (:arguments "[--reference REF | --development]" gdev-cli--upgrade-arguments-p)
+     "Aggiorna a una Versione di riferimento firmata. --development segue il ramo di sviluppo.")
     ("fork-merge" gdev-cli-fork-merge
-     (:operands "PACCHETTO BASE NUOVO" 3 3 gdev-cli--operand-p))
-    ("rollback" gdev-cli-rollback (:operands "[REVISIONE]" 0 1 gdev-cli--operand-p))
-    ("doctor" gdev-cli-doctor (:flags "--json"))
-    ("novita" gdev-cli-novita)
-    ("test" gdev-cli-test)
-    ("stato" gdev-cli-stato (:operands "verifica [FILE] | copie | copia [FILE] | recupera COPIA NUOVA_CARTELLA" 1 3 gdev-cli--operand-p))
-    ("env" gdev-cli-env)
-    ("compile" gdev-cli-compile (:flags "-w" "--native"))
-    ("clean" gdev-cli-clean)
-    ("bench" gdev-cli-bench (:operands "[N | flussi]" 0 1 gdev-cli--bench-argument-p))
-    ("docs" gdev-cli-docs)
-    ("audit" gdev-cli-audit)
+     (:operands "PACCHETTO BASE NUOVO" 3 3 gdev-cli--operand-p)
+     "Prepara il merge di un fork in una copia temporanea.")
+    ("rollback" gdev-cli-rollback (:operands "[REVISIONE]" 0 1 gdev-cli--operand-p)
+     "Prepara una copia di recupero di una revisione Git.")
+    ("doctor" gdev-cli-doctor (:flags "--json")
+     "Diagnostica l'installazione e indica come risolvere i problemi.")
+    ("novita" gdev-cli-novita nil "Elenca le modifiche dall'ultimo tag di versione.")
+    ("test" gdev-cli-test nil "Esegue i test ERT in un profilo temporaneo.")
+    ("stato" gdev-cli-stato
+     (:operands "verifica [FILE] | copie | copia [FILE] | recupera COPIA NUOVA_CARTELLA" 1 3 gdev-cli--operand-p)
+     "Verifica, copia o recupera lo stato del profilo.")
+    ("env" gdev-cli-env nil "Salva l'ambiente della shell per l'Emacs grafico.")
+    ("compile" gdev-cli-compile (:flags "-w" "--native")
+     "Compila i sorgenti. -w mostra gli avvisi. --native verifica anche il caricamento nativo.")
+    ("clean" gdev-cli-clean nil "Elimina il bytecode .elc della copia di lavoro e della configurazione privata.")
+    ("bench" gdev-cli-bench (:operands "[N | flussi]" 0 1 gdev-cli--bench-argument-p)
+     "Misura l'avvio grafico (5 volte per impostazione predefinita) o i flussi del Workbench.")
+    ("docs" gdev-cli-docs nil "Rigenera docs/keymap.md dalle mappe dei tasti.")
+    ("audit" gdev-cli-audit nil "Produce l'inventario JSON di moduli, menu, tasti e viste.")
     ("assurance" gdev-cli-assurance
-     (:operands "status | list | show | verify | assess | capability | trace | impact | requests | standards | standard-assess | project | work | taxonomy | suggest | snippets | procedures | procedure-plan | runs | model-check | project-init | project-field | project-requirement | project-bind | work-bind | snippet-preview | snippet-write | procedure-run | procedure-resume | project-report | open | advance | evidence | assess-record | adopt | recover | documents | hooks | sign | sign-amend | confirm | reject | artifact | link | standard-select | standard-proof | standard-decision | decision" 1 6
-                 gdev-cli--operand-p))
-    ("info" gdev-cli-info)
-    ("help" gdev-cli-help))
-  "Nome, funzione e firma facoltativa dei comandi di manutenzione.")
+     (:operands "SOTTOCOMANDO [ARGOMENTI]" 0 6 gdev-cli--operand-p)
+     "Consulta l'archivio ed esegue le operazioni esplicite del progetto formale.")
+    ("info" gdev-cli-info nil "Mostra versioni, cartelle e moduli attivi.")
+    ("help" gdev-cli-help nil "Mostra questo elenco."))
+  "Nome, funzione, firma e descrizione dei comandi di manutenzione.")
 
 (cl-defun gdev-cli-stato (&rest args)
   "Gestisci l'archivio anche quando il profilo non può avviarsi."
@@ -1011,7 +983,7 @@ Il nucleo carica da solo, senza moduli né pacchetti."
                                           (string-join copies "\n")) "Nessuna copia disponibile")))
     ((or '("copia") `("copia" ,_)) (gdev-cli--say "%s" (gdev-state-db-backup (cadr args))))
     (`("recupera" ,source ,dir) (gdev-cli--say "Archivio recuperato in %s" (gdev-state-db-recover source dir)))
-    (_ (gdev-cli--say "%s" (gdev-cli--usage "stato" (nth 2 (assoc "stato" gdev-cli-commands))))
+    (_ (gdev-cli--say "Uso: %s" (gdev-cli--syntax "stato" (nth 2 (assoc "stato" gdev-cli-commands))))
        (cl-return-from gdev-cli-stato 2)))
   0)
 
@@ -1024,24 +996,21 @@ Il nucleo carica da solo, senza moduli né pacchetti."
     (`(:operands ,_ ,minimum ,maximum ,predicate)
      (and (<= minimum (length arguments) maximum) (cl-every predicate arguments)))))
 
-(defun gdev-cli--usage (name signature)
+(defun gdev-cli--syntax (name signature)
   "Restituisci la sintassi di NAME a partire da SIGNATURE."
-  (concat "Uso: gdev " name
+  (concat "gdev " name
           (pcase signature
             (`(:flags . ,flags) (mapconcat (lambda (flag) (format " [%s]" flag)) flags ""))
             (`(:arguments ,label . ,_) (concat " " label))
             (`(:operands ,label . ,_) (concat " " label)))))
 
 (defun gdev-cli-help ()
-  "Stampa i comandi."
-  (with-temp-buffer
-    (insert-file-contents (locate-library "gdev-cli.el"))
-    (goto-char (point-min))
-    (re-search-forward "^;;   gdev install")
-    (let ((start (line-beginning-position)))
-      (re-search-forward "^;;$")
-      (gdev-cli--say "Uso: gdev COMANDO [OPZIONI]\n\n%s"
-                     (replace-regexp-in-string "^;; " "" (buffer-substring start (line-beginning-position))))))
+  "Stampa la sintassi dei comandi e degli ingressi del lanciatore."
+  (gdev-cli--say "Uso: gdev [--profile NOME] COMANDO [OPZIONI]\n")
+  (gdev-cli--say "  gdev emacs [ARGOMENTI]\n    Avvia Emacs con GDev.")
+  (gdev-cli--say "  gdev agente [SOTTOCOMANDO] (alias gdev agent)\n    Espone il catalogo e le operazioni per agenti.")
+  (pcase-dolist (`(,name ,_ ,signature ,description) gdev-cli-commands)
+    (gdev-cli--say "  %s\n    %s" (gdev-cli--syntax name signature) description))
   0)
 
 (defun gdev-cli-main ()
@@ -1058,7 +1027,7 @@ Il nucleo carica da solo, senza moduli né pacchetti."
       (gdev-cli-help)
       2)
      ((not (gdev-cli--valid-arguments-p signature (cdr arguments)))
-      (gdev-cli--say "%s" (gdev-cli--usage name signature))
+      (gdev-cli--say "Uso: %s" (gdev-cli--syntax name signature))
       2)
      ((getenv "GDEV_DEBUG")            ; mostra la traccia delle chiamate
       (setq debug-on-error t)

@@ -213,15 +213,17 @@ def main():
         if args.action == "check-quicklisp":
             check_quicklisp(args.root, args.path)
             return 0
-        wanted = json.loads(args.path.read_text()) if args.action == "verify" else None
-        if wanted is not None and (not isinstance(wanted, dict) or wanted.get("schema_version") != 1 or
-                                   wanted.get("scope") != "installed-profile" or
-                                   not isinstance(wanted.get("missing", {}), dict)):
-            raise ValueError("Formato del lock non supportato")
-        if wanted is not None and args.require_complete and any(wanted.get("missing", {}).values()):
-            raise ValueError("Toolchain incompleta nel lock: " + json.dumps(wanted["missing"], ensure_ascii=False))
+        verifying = args.action == "verify"
+        if verifying:
+            wanted = json.loads(args.path.read_text())
+            if (not isinstance(wanted, dict) or wanted.get("schema_version") != 1 or
+                    wanted.get("scope") != "installed-profile" or
+                    not isinstance(wanted.get("missing", {}), dict)):
+                raise ValueError("Formato del lock non supportato")
+            if args.require_complete and any(wanted.get("missing", {}).values()):
+                raise ValueError("Toolchain incompleta nel lock: " + json.dumps(wanted["missing"], ensure_ascii=False))
         actual = capture(args.root, args.home, args.brew, args.perl)
-        if wanted is not None:
+        if verifying:
             changes = list(differences(wanted, actual))
             if changes:
                 raise ValueError("Profilo diverso dal lock: " + ", ".join(changes[:12]))

@@ -185,7 +185,10 @@ OWNER predefinito è il buffer corrente. Le scelte private non cambiano."
              (remhash key gdev-auto-modules--owners)
              (setq gdev-auto-modules--entries (delete key gdev-auto-modules--entries)
                    gdev-module-load-times (assoc-delete-all key gdev-module-load-times))
-             (signal (car failure) (cdr failure)))))
+             ;; I modi possono fallire dopo la pubblicazione delle capacità.
+             (unwind-protect
+                 (gdev-module-scope-close (car record))
+               (signal (car failure) (cdr failure))))))
         (or (gethash owner (cadr record))
             (let ((lease (vector key owner record t)))
               (puthash owner lease (cadr record)) lease))))))

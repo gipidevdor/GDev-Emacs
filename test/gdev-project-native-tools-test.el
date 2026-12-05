@@ -34,6 +34,28 @@
             (should-not (gdev-cc-check-format-version "/fake/formatter"))))
       (delete-directory root t))))
 
+(ert-deftest gdev-test-project-native-tools-formatter-pin-uses-buffer-environment ()
+  "Anche il controllo di versione usa l'ambiente del documento."
+  (skip-unless (file-executable-p "/bin/sh"))
+  (gdev-test-project-native-tools--load)
+  (let* ((root (file-name-as-directory (make-temp-file "gdev-format-pin-" t)))
+         (program (expand-file-name "clang-format" root)))
+    (unwind-protect
+        (progn
+          (with-temp-file (expand-file-name ".clang-format-version" root)
+            (insert "21.1.8\n"))
+          (with-temp-file program
+            (insert "#!/bin/sh\nprintf 'clang-format version %s\\n' \"${GDEV_TEST_FORMAT_VERSION:-20.1.0}\"\n"))
+          (set-file-modes program #o700)
+          (with-temp-buffer
+            (setq default-directory root)
+            (setq-local process-environment (copy-sequence process-environment))
+            (setenv "GDEV_TEST_FORMAT_VERSION" "20.1.0")
+            (should-error (gdev-cc-check-format-version program) :type 'user-error)
+            (setenv "GDEV_TEST_FORMAT_VERSION" "21.1.8")
+            (should-not (gdev-cc-check-format-version program))))
+      (delete-directory root t))))
+
 (ert-deftest gdev-test-project-native-tools-clangd-follows-selected-database ()
   (skip-unless (executable-find "cmake"))
   (gdev-test-project-native-tools--load)
