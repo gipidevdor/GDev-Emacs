@@ -49,6 +49,8 @@
 (declare-function gdev-install-standard-entry "gdev-install" (&optional home-directory))
 (declare-function gdev-install-macos-application "gdev-install" (&optional directory))
 (declare-function gdev-audit-inventory "../modules/ui/workbench/gdev-audit" (mode-specs))
+(declare-function gdev-command-guide-insert-voice "gdev-command-guide" (&optional source-buffer))
+(declare-function gdev-key-guide-insert-bindings "gdev-key-guide" (&optional documented-globals))
 (declare-function gdev-assurance-cli "gdev-assurance" (arguments))
 (declare-function gdev-state-db-inspect "gdev-state-db-maintenance" (file &optional full))
 (declare-function gdev-state-db-copies "gdev-state-db-maintenance" ())
@@ -789,6 +791,11 @@ momento di inattività."
 
 ;;;; gdev docs: la mappa dei tasti in Markdown
 
+(defconst gdev-cli--function-keys
+  '("<f5>" "S-<f5>" "C-S-<f5>" "C-<f5>" "<f6>" "<f7>" "S-<f7>" "<f8>" "S-<f8>"
+    "<f9>" "<f10>" "<f11>" "S-<f11>" "<f12>" "S-<f12>")
+  "Sequenze della tabella dei tasti funzione, nell’ordine della guida.")
+
 (defconst gdev-cli--function-key-actions
   '((gdev-debug-dwim . "Avvia o riprendi l'esecuzione passo passo")
     (gdev-debug-terminate . "Termina la sessione di esecuzione passo passo")
@@ -853,26 +860,34 @@ loro tasti.  PREFIX è la parte del tasto già percorsa."
                      (gdev-cli--keymap-rows keymap) "")))
 
 (defun gdev-cli-docs ()
-  "Rigenera docs/keymap.md con i tasti dei moduli di templates/init.el."
-  ;; Il modello, non l'init.el privato: la documentazione descrive
-  ;; GDev-Emacs così come viene distribuito.
-  (let ((gdev-user-directory (make-temp-file "gdev-docs" t)))
-    (gdev-modules--load-private "init")
-    (delete-directory gdev-user-directory))
+  "Rigenera la guida ai tasti e ai comandi italiani del profilo distribuito."
+  ;; L'ingresso CLI usa un profilo temporaneo anche per i valori SQLite.
+  (load (gdev-config-file "templates/init.el") nil t t)
   (gdev-cli--packages-initialize)
   (gdev-cli--load-core)
   (gdev-cli--load-modules)
+  (when gdev-failed-modules
+    (error "Moduli non caricati: %S" gdev-failed-modules))
+  (require 'gdev-command-guide)
+  (require 'gdev-key-guide)
   (let ((file (gdev-config-file "docs/keymap.md")))
     (with-temp-file file
-      (insert "# Mappa dei tasti\n\n"
+      ;; Le azioni visibili in batch devono essere indipendenti dal progetto
+      ;; dal quale la persona invoca il comando.
+      (setq default-directory gdev-state-directory)
+      (insert "# Mappa dei tasti e dei comandi italiani\n\n"
+              "[Scorciatoie](#tasti-funzione) · "
+              "[Frasi con argomenti](#frasi-con-argomenti-e-sequenze) · "
+              "[Frasi del catalogo](#frasi-del-catalogo)\n\n"
               "Premi `C-h d k` per consultare questa mappa in Emacs. Dopo aver digitato un\n"
               "prefisso, attendi un istante per vedere le scorciatoie del gruppo.\n"
               "Nelle scorciatoie, `C` indica Controllo, `M` indica Meta e `S` indica Maiuscole.\n"
               "Per gli esempi d'uso, consulta i [flussi di lavoro](workflows.md).\n\n"
-              "Rigenera questa mappa con `gdev docs` dopo aver modificato le scorciatoie.\n")
+              "Per le scorciatoie personali e le frasi disponibili nel documento corrente,\n"
+              "premi `C-u C-h d k` oppure scegli **Aiuto → Comandi del documento in italiano**.\n"
+              "Rigenera la guida della distribuzione con `./bin/gdev docs`.\n")
       (insert "\n## Tasti funzione\n\n| Scorciatoia | Azione | Comando Emacs |\n| --- | --- | --- |\n")
-      (dolist (key '("<f5>" "S-<f5>" "C-S-<f5>" "C-<f5>" "<f6>" "<f7>" "S-<f7>" "<f8>" "S-<f8>"
-                     "<f9>" "<f10>" "<f11>" "S-<f11>" "<f12>" "S-<f12>"))
+      (dolist (key gdev-cli--function-keys)
         (when-let* ((command (keymap-lookup global-map key)))
           (insert (format "| `%s` | %s | `%s` |\n" key
                           (alist-get command gdev-cli--function-key-actions "Vedi il comando Emacs")
@@ -888,7 +903,9 @@ loro tasti.  PREFIX è la parte del tasto già percorsa."
       (pcase-dolist (`(,library ,map ,title) gdev-cli--localleader-modes)
         (when (require library nil t)
           (when-let* ((keymap (and (boundp map) (gethash (symbol-value map) gdev--localleader-maps))))
-            (insert (format "\n### %s\n\n" title) (gdev-cli--markdown-table "C-c l " keymap))))))
+            (insert (format "\n### %s\n\n" title) (gdev-cli--markdown-table "C-c l " keymap)))))
+      (gdev-key-guide-insert-bindings gdev-cli--function-keys)
+      (gdev-command-guide-insert-voice))
     (gdev-cli--say "Mappa dei tasti aggiornata in %s" (file-relative-name file gdev-config-directory))
     0))
 
@@ -964,7 +981,7 @@ Il nucleo carica da solo, senza moduli né pacchetti."
     ("clean" gdev-cli-clean nil "Elimina il bytecode .elc della copia di lavoro e della configurazione privata.")
     ("bench" gdev-cli-bench (:operands "[N | flussi]" 0 1 gdev-cli--bench-argument-p)
      "Misura l'avvio grafico (5 volte per impostazione predefinita) o i flussi del Workbench.")
-    ("docs" gdev-cli-docs nil "Rigenera docs/keymap.md dalle mappe dei tasti.")
+    ("docs" gdev-cli-docs nil "Rigenera docs/keymap.md con scorciatoie e comandi in italiano.")
     ("audit" gdev-cli-audit nil "Produce l'inventario JSON di moduli, menu, tasti e viste.")
     ("assurance" gdev-cli-assurance
      (:operands "SOTTOCOMANDO [ARGOMENTI]" 0 6 gdev-cli--operand-p)

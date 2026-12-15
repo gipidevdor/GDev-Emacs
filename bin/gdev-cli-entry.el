@@ -34,7 +34,7 @@
     (setq kill-emacs-on-sigint nil))
   (let ((kill-emacs-hook kill-emacs-hook))
     (kill-emacs
-     (if (member (car command-line-args-left) '("audit" "test"))
+     (if (member (car command-line-args-left) '("audit" "test" "docs"))
          (let ((directory (make-temp-file "gdev-audit-" t))
                (process-environment (copy-sequence process-environment)))
            (unwind-protect

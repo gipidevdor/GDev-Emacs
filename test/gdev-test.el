@@ -5028,6 +5028,8 @@ installerebbero pacchetti dentro il repository."
 (load (gdev-config-file "test/gdev-project-operations-test.el") nil t t)
 (load (gdev-config-file "test/gdev-install-test.el") nil t t)
 (load (gdev-config-file "test/gdev-voice-test.el") nil t t)
+(load (gdev-config-file "test/gdev-command-guide-test.el") nil t t)
+(load (gdev-config-file "test/gdev-key-guide-test.el") nil t t)
 (load (gdev-config-file "test/gdev-voice-audio-test.el") nil t t)
 (load (gdev-config-file "test/gdev-voice-bdd-test.el") nil t t)
 (load (gdev-config-file "test/gdev-operational-recovery-test.el") nil t t)

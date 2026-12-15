@@ -18,6 +18,10 @@ tastiera. Aprirlo non attiva il microfono e non scarica nulla.
 
 ## Comandi e dettatura
 
+La [guida ai comandi italiani](keymap.md#comandi-vocali-e-testuali-in-italiano)
+elenca le frasi della distribuzione. Nel documento attivo premi `C-u C-h d k`
+per vedere anche i sinonimi personali e le azioni del suo menu.
+
 I comandi scritti e quelli riconosciuti usano la stessa grammatica e il
 catalogo delle azioni di GDev. Per esempio: «salva il file», «compila il
 progetto», «vai alla riga ventitré», «seleziona le ultime due parole»,

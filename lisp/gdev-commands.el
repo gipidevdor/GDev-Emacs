@@ -1749,10 +1749,49 @@ il dialogo di Emacs e perderebbe le bozze; EVENT è l'evento di chiusura."
 
 (autoload 'gdev-doctor "gdev-doctor" "Verifica l'installazione e mostra cosa manca." t)
 
-(defun gdev-cheat-sheet ()
-  "Apre in sola lettura il promemoria delle scorciatoie."
+(declare-function gdev-command-guide-insert-voice "gdev-command-guide" (&optional source-buffer))
+(declare-function gdev-key-guide-insert-personal-bindings "gdev-key-guide" (&optional source-buffer))
+(declare-function markdown-view-mode "markdown-mode" ())
+
+(defvar-local gdev-document-command-guide--source nil)
+
+(defun gdev-document-command-guide ()
+  "Mostra scorciatoie personali e comandi italiani del buffer corrente."
   (interactive)
-  (view-file (gdev-config-file "docs/keymap.md")))
+  (require 'gdev-key-guide)
+  (require 'gdev-command-guide)
+  (let* ((source (or gdev-document-command-guide--source (current-buffer)))
+         (content (with-temp-buffer
+                    (unless (buffer-live-p source)
+                      (user-error "Il documento di origine è stato chiuso"))
+                    (gdev-key-guide-insert-personal-bindings source)
+                    (gdev-command-guide-insert-voice source)
+                    (buffer-string)))
+         (buffer (get-buffer-create "*Comandi del documento*")))
+    (with-current-buffer buffer
+      (let ((inhibit-read-only t))
+        (erase-buffer)
+        (insert content)
+        (goto-char (point-min))
+        (setq default-directory (gdev-config-file "docs/"))
+        (when (fboundp 'markdown-view-mode) (markdown-view-mode))
+        (setq-local gdev-document-command-guide--source source)
+        (insert-text-button
+         "Mostra tutti i tasti attivi nel documento" 'follow-link t
+         'action (lambda (_button)
+                   (unless (buffer-live-p source)
+                     (user-error "Il documento di origine è stato chiuso"))
+                   (describe-bindings nil source)))
+        (insert "\n")
+        (goto-char (point-min))
+        (set-buffer-modified-p nil)))
+    (view-buffer buffer)))
+
+(defun gdev-cheat-sheet (&optional personal)
+  "Apri la guida della distribuzione. Con prefisso mostra i comandi del documento."
+  (interactive "P")
+  (if personal (gdev-document-command-guide)
+    (view-file (gdev-config-file "docs/keymap.md"))))
 
 (defun gdev-emacs-guide ()
   "Apre la guida introduttiva a Emacs in italiano."

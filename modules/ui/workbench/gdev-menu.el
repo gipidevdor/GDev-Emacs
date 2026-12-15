@@ -497,6 +497,7 @@ scorciatoia completa."
     (gdev-help "Aiuto"
      ["Primi passi con GDev…" gdev-dashboard-first-steps]
      ["Scorciatoie di GDev" gdev-cheat-sheet]
+     ["Comandi del documento in italiano" gdev-document-command-guide]
      ["Diagnosi dell’ambiente" gdev-doctor]
      ("Ambiente della shell"
       ["Aggiorna dalla shell di login" gdev-env-refresh]
