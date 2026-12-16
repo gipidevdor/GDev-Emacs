@@ -1,4 +1,6 @@
 ;;; consult.el --- Search and navigate via completing-read -*- lexical-binding: t -*-
+;; GDev 2026-12-15, minad/consult a64569f377b8bc0f62e1d2ae0f3ee48ba4a7cc1c.
+;; La cronologia di term-mode inserisce il comando al punto senza chiamare term-bol.
 
 ;; Modificato per GDev-Emacs il 2026-11-15: testi dell’interfaccia in italiano e
 ;; applicazione del limite di colonne prima di copiare le corrispondenze di grep.
@@ -158,7 +160,7 @@ Set to nil to disable."
 (defcustom consult-mode-histories
   '((eshell-mode eshell-history-ring eshell-history-index    eshell-bol)
     (comint-mode comint-input-ring   comint-input-ring-index comint-bol)
-    (term-mode   term-input-ring     term-input-ring-index   term-bol))
+    (term-mode   term-input-ring     term-input-ring-index))
   "Alist of mode histories (mode history index bol).
 The histories can be rings or lists.  Index, if provided, is a
 variable to set to the index of the selection within the ring or

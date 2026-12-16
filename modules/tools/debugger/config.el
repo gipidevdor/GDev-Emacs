@@ -240,7 +240,8 @@ Usa CONNECTIONS quando le connessioni sono già state raccolte."
           (and (file-executable-p homebrew) homebrew)))))
 
 (defconst gdev-debug--c-modes
-  '(c-mode c-ts-mode c++-mode c++-ts-mode objc-mode rust-ts-mode rust-mode rustic-mode swift-mode zig-mode)
+  (append '(c-mode c-ts-mode c++-mode c++-ts-mode objc-mode swift-mode zig-mode)
+          (when (gdev-module-p :lang 'rust) '(rust-ts-mode rust-mode rustic-mode)))
   "Modalità che usano LLDB per l'esecuzione passo passo.")
 
 (defvar gdev-debug--developer-mode nil

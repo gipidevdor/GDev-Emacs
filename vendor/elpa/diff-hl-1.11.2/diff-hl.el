@@ -1,4 +1,6 @@
 ;;; diff-hl.el --- Highlight uncommitted changes using VC -*- lexical-binding: t -*-
+;; GDev 2026-12-15: Nomi temporanei brevi per le revisioni di file con percorsi lunghi.
+;; Patch di gsotirchos, dgutov/diff-hl 768b8f16943a85e096930ac0b5982ef681fcef30 (PR #304).
 
 ;; Copyright (C) 2012-2026  Free Software Foundation, Inc.
 
@@ -1539,7 +1541,8 @@ The value of this variable is a mode line template as in
 If MANUAL is non-nil it means that a name for backups created by
 the user should be returned."
   (let* ((auto-save-file-name-transforms
-          `((".*" ,temporary-file-directory t)))
+          `((".*" ,temporary-file-directory
+             ,(if (>= emacs-major-version 28) 'sha1 t))))
          (buffer-file-name file))
     (expand-file-name
      (concat (make-auto-save-file-name)

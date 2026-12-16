@@ -20,7 +20,7 @@ while [ -L "$self" ]; do
         *) self=$(dirname "$self")/$target ;;
     esac
 done
-root=$(cd "$(dirname "$self")/.." && pwd -P)
+root=$(CDPATH='' cd "$(dirname "$self")/.." && pwd -P)
 
 if [ -z "${EMACS:-}" ]; then
     for candidate in \
@@ -41,4 +41,4 @@ if [ -z "$EMACS" ]; then
 fi
 
 exec "$EMACS" --batch -Q -l "$root/early-init.el" -L "$root/lisp" -l gdev-mcp \
-    -f gdev-mcp-main "$@"
+    -f gdev-mcp-main -- "$@"

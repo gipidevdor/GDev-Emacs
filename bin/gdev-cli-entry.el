@@ -27,6 +27,7 @@
 
 (defun gdev-cli-entry ()
   "Isola inventario e test prima di leggere early-init.el."
+  (when (equal (car command-line-args-left) "--") (pop command-line-args-left))
   ;; Emacs 31 può tradurre SIGINT in quit: così le procedure rilasciano
   ;; i figli e registrano CANCELLED prima dell’uscita. Emacs 30 non espone
   ;; questa opzione e conserva il comportamento di arresto del processo.
@@ -39,6 +40,10 @@
                (process-environment (copy-sequence process-environment)))
            (unwind-protect
                (progn
+                 ;; Le grammatiche vanno individuate prima di isolare il profilo.
+                 ;; Come in early-init.el, un percorso vuoto non indica la cartella corrente.
+                 (dolist (name '("GDEV_TEST_GRAMMARS" "GDEV_STATE_DIR" "XDG_STATE_HOME"))
+                   (when (equal (getenv name) "") (setenv name nil)))
                  (when (and (equal (car command-line-args-left) "test")
                             (not (getenv "GDEV_TEST_GRAMMARS")))
                    (let* ((base (or (getenv "GDEV_STATE_DIR")

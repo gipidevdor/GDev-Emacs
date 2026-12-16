@@ -23,6 +23,19 @@ import hashlib
 ROOT = Path(__file__).resolve().parents[1]
 EMACS = os.environ.get("EMACS") or shutil.which("emacs")
 
+# Il processo padre può leggere il PID appena il file compare. Pubblicalo
+# soltanto dopo la scrittura completa e l'installazione dei gestori.
+RESISTANT_CHILD = """import os, signal, sys, time
+from pathlib import Path
+signal.signal(signal.SIGINT, signal.SIG_IGN)
+signal.signal(signal.SIGHUP, signal.SIG_IGN)
+ready = Path(sys.argv[1])
+temporary = ready.with_suffix(".tmp")
+temporary.write_text(str(os.getpid()))
+temporary.replace(ready)
+time.sleep(60)
+"""
+
 
 class CliContracts(unittest.TestCase):
     def test_external_catalog_is_queryable_paged_and_recoverable_from_cli_and_mcp(self):
@@ -272,10 +285,7 @@ class CliContracts(unittest.TestCase):
         if capability.stdout != "yes":
             self.skipTest("Questo Emacs non espone l'API per annullare con SIGINT in batch")
         child, ready = self.directory / "upgrade-sync.py", self.directory / "upgrade-sync.pid"
-        child.write_text("import os, signal, sys, time\nfrom pathlib import Path\n"
-                         "signal.signal(signal.SIGINT, signal.SIG_IGN)\n"
-                         "signal.signal(signal.SIGHUP, signal.SIG_IGN)\n"
-                         "Path(sys.argv[1]).write_text(str(os.getpid()))\ntime.sleep(60)\n")
+        child.write_text(RESISTANT_CHILD)
         command = " ".join(shlex.quote(value) for value in (shutil.which("python3"), str(child), str(ready)))
         fixture = self._upgrade_fixture("#!/bin/sh\nexec " + command + "\n")
         process = subprocess.Popen(self._upgrade_command(fixture), cwd=ROOT, env=self.env,
@@ -293,6 +303,7 @@ class CliContracts(unittest.TestCase):
             self.assertIn("gdev upgrade annullato.", stdout)
             with self.assertRaises(ProcessLookupError):
                 os.kill(child_pid, 0)
+            child_pid = None  # Già terminato, non interrogare un PID che potrebbe essere riusato.
             self.assertEqual(fixture["before"], self._upgrade_previous(fixture))
         finally:
             if process.poll() is None:
@@ -342,10 +353,7 @@ class CliContracts(unittest.TestCase):
             self.skipTest("Questo Emacs non espone l'API per annullare con SIGINT in batch")
         child = self.directory / "cli-resistant-child.py"
         ready = self.directory / "cli-child.pid"
-        child.write_text("import os, signal, sys, time\nfrom pathlib import Path\n"
-                         "signal.signal(signal.SIGINT, signal.SIG_IGN)\n"
-                         "signal.signal(signal.SIGHUP, signal.SIG_IGN)\n"
-                         "Path(sys.argv[1]).write_text(str(os.getpid()))\ntime.sleep(60)\n")
+        child.write_text(RESISTANT_CHILD)
         form = f"""(progn
                     (setq kill-emacs-on-sigint nil)
                     (fset 'gdev-test-cli-run
@@ -372,6 +380,7 @@ class CliContracts(unittest.TestCase):
             self.assertIn("gdev probe annullato.", stdout)
             with self.assertRaises(ProcessLookupError):
                 os.kill(child_pid, 0)
+            child_pid = None
         finally:
             if process.poll() is None:
                 process.kill()
@@ -391,10 +400,6 @@ class CliContracts(unittest.TestCase):
         )
         if capability.stdout != "yes":
             self.skipTest("Questo Emacs non espone l'API per annullare con SIGINT in batch")
-        child_source = ("import os, signal, time\nfrom pathlib import Path\n"
-                        "signal.signal(signal.SIGINT, signal.SIG_IGN)\n"
-                        "signal.signal(signal.SIGHUP, signal.SIG_IGN)\n"
-                        "Path('ready.pid').write_text(str(os.getpid()))\ntime.sleep(60)\n")
         for entry, function, arguments, expected in [
             ("gdev-agent-entry.el", "gdev-agent-entry",
              ["agente", "assicurazione"], 1),
@@ -408,7 +413,7 @@ class CliContracts(unittest.TestCase):
                              (unwind-protect
                                  (progn
                                    (gdev-test-project--python-fixture
-                                     root {json.dumps(child_source)} [] 30)
+                                     root {json.dumps(RESISTANT_CHILD)} ["ready.pid"] 30)
                                    (princ (gdev-test-assurance--open db 'quality)))
                                (gdev-assurance-db-close db)))"""
                 created = subprocess.run(
@@ -443,6 +448,7 @@ class CliContracts(unittest.TestCase):
                         self.assertFalse(response["ok"])
                     with self.assertRaises(ProcessLookupError):
                         os.kill(child_pid, 0)
+                    child_pid = None
                     self.assertFalse((project / ".gdev/assurance/procedure.lock").exists())
                     with closing(sqlite3.connect(project / ".gdev/assurance/assurance.sqlite")) as db:
                         rows = db.execute("SELECT payload FROM assurance_record WHERE kind = 'run' ORDER BY id").fetchall()
@@ -550,7 +556,8 @@ class CliContracts(unittest.TestCase):
                       (lambda ()
                         (with-temp-file {json.dumps(str(record))}
                           (insert (json-serialize
-                            (list :state user-emacs-directory :exists (if (file-directory-p user-emacs-directory) t :false)))))))
+                            (list :state user-emacs-directory :grammars (getenv "GDEV_TEST_GRAMMARS")
+                                  :exists (if (file-directory-p user-emacs-directory) t :false)))))))
                     t)
                 (apply original file arguments)))))"""
         wrapper = self.directory / "emacs-test-command.sh"
@@ -559,10 +566,18 @@ class CliContracts(unittest.TestCase):
         self.env["EMACS"] = str(wrapper)
         for failures in (0, 1):
             with self.subTest(failures=failures):
+                if failures:
+                    self.env.update(HOME=str(self.directory), GDEV_STATE_DIR="", XDG_STATE_HOME="")
+                    grammars = self.directory / ".local/state/gdev-emacs/tree-sitter"
+                else:
+                    grammars = self.state / "tree-sitter"
+                grammars.mkdir(parents=True)
+                self.env["GDEV_TEST_GRAMMARS"] = ""
                 self.env["GDEV_TEST_FAKE_FAILURES"] = str(failures)
                 result = self.cli("test", check=False)
                 self.assertEqual(result.returncode, failures, result.stdout + result.stderr)
                 observed = json.loads(record.read_text())
+                self.assertEqual(Path(observed["grammars"]), grammars)
                 self.assertTrue(observed["exists"], "Gli hook terminano prima della pulizia")
                 self.assertNotEqual(Path(observed["state"]), self.state)
                 self.assertFalse(Path(observed["state"]).exists())
@@ -606,6 +621,30 @@ class CliContracts(unittest.TestCase):
             payload = json.loads(result.stdout)
             self.assertFalse(payload["ok"])
             self.assertEqual(payload["schema_version"], 1)
+
+    @unittest.skipUnless(os.name == "posix", "Percorsi XDG e permessi POSIX")
+    def test_empty_directory_variables_never_select_the_working_directory(self):
+        home, project = self.directory / "home", self.directory / "progetto"
+        home.mkdir()
+        project.mkdir()
+        project.chmod(0o755)
+        paths = "(princ (json-serialize (vector gdev-state-directory gdev-user-directory gdev-tools-directory)))"
+        for xdg in (True, False):
+            with self.subTest(xdg=xdg):
+                env = dict(self.env, HOME=str(home), GDEV_STATE_DIR="", GDEV_USER_DIR="", GDEV_TOOLS_DIR="",
+                           XDG_STATE_HOME=str(home / "stato") if xdg else "",
+                           XDG_CONFIG_HOME=str(home / "config") if xdg else "",
+                           XDG_DATA_HOME=str(home / "dati") if xdg else "")
+                result = subprocess.run([EMACS, "--batch", "-Q", "-l", str(ROOT / "early-init.el"),
+                                         "--eval", paths], cwd=project, env=env, capture_output=True,
+                                        text=True, check=True, timeout=15)
+                self.assertEqual(project.stat().st_mode & 0o777, 0o755)
+                self.assertEqual(list(project.iterdir()), [])
+                self.assertEqual([Path(path) for path in json.loads(result.stdout)], [
+                    home / ("stato" if xdg else ".local/state") / "gdev-emacs",
+                    home / ("config" if xdg else ".config") / "gdev",
+                    home / ("dati" if xdg else ".local/share") / "gdev-emacs",
+                ])
 
     def test_empty_profile_boots_and_preserves_values_on_the_second_start(self):
         fresh = self.directory / "installazione nuova è 日本語"
@@ -784,6 +823,8 @@ class CliContracts(unittest.TestCase):
 
     def test_cli_help_uses_the_same_signatures_as_usage_errors(self):
         help_output = self.cli("help").stdout
+        for option in ("--help", "-h"):
+            self.assertEqual(self.cli(option).stdout, help_output)
         self.assertIn("gdev [--profile NOME]", help_output)
         self.assertIn("gdev emacs [ARGOMENTI]", help_output)
         self.assertIn("gdev agente", help_output)
@@ -798,6 +839,33 @@ class CliContracts(unittest.TestCase):
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
         self.assertIn("gdev assurance status", result.stdout)
         self.assertIn("procedure-run", result.stdout)
+
+    def test_launcher_preserves_sync_flags_before_emacs_option_processing(self):
+        # Osserva gli argomenti dopo il vero avvio senza aggiornare alcun pacchetto.
+        probe = """(advice-add 'gdev-cli-sync :override
+                     (lambda (&rest args) (princ (json-serialize (vconcat args))) 0))"""
+        wrapper = self.directory / "emacs-sync.sh"
+        wrapper.write_text("#!/bin/sh\nexec " + shlex.quote(EMACS) + " --eval " + shlex.quote(probe) + ' "$@"\n')
+        wrapper.chmod(0o700)
+        self.env["EMACS"] = str(wrapper)
+        for flags in (["-u"], ["-u", "--native"], ["--native", "-u", "--no-docs"]):
+            with self.subTest(flags=flags):
+                result = self.cli("sync", *flags, check=False)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(json.loads(result.stdout), flags)
+
+    def test_agent_rejects_emacs_options_with_a_json_error(self):
+        result = self.cli("agente", "uso", "--version", check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(json.loads(result.stdout)["ok"])
+
+    def test_mcp_help_describes_the_bridge(self):
+        for option in ("--help", "-h"):
+            with self.subTest(option=option):
+                result = subprocess.run([str(ROOT / "bin/gdev-mcp"), option], cwd=ROOT, env=self.env,
+                                        capture_output=True, text=True, check=True, timeout=15)
+                self.assertIn("uso: gdev-mcp", result.stdout)
+                self.assertIn("--socket", result.stdout)
 
     def test_cli_dispatches_the_documented_maintenance_signatures(self):
         form = """(dolist (arguments '(
@@ -1267,6 +1335,26 @@ fi
         self.assertEqual(self.log.read_text().splitlines(), ["install", "emacs"])
         self.assertEqual((self.home / ".config/emacs").resolve(), self.repository.resolve())
 
+    def test_relative_launchers_resolve_the_checkout_independently_of_cdpath(self):
+        elsewhere = self.directory / "altra copia"
+        (elsewhere / "bin").mkdir(parents=True)
+        self.script("emacs-radice", 'printf "%s\\n" "$CDPATH" "$@"\n')
+        self.env.update(CDPATH=str(elsewhere), EMACS=str(self.commands / "emacs-radice"))
+        for command, source in [(["bin/gdev", "help"], "bin/gdev-cli-entry.el"),
+                                (["bin/gdev", "agente", "uso"], "bin/gdev-agent-entry.el"),
+                                (["bin/gdev-mcp", "--help"], "early-init.el")]:
+            with self.subTest(command=command):
+                result = subprocess.run(command, cwd=ROOT, env=self.env, capture_output=True,
+                                        text=True, check=True, timeout=10)
+                lines = result.stdout.splitlines()
+                self.assertEqual(lines[0], str(elsewhere))
+                self.assertEqual(lines[lines.index("-l") + 1], str(ROOT / source))
+        result = subprocess.run(["bin/gdev-bootstrap-macos", "--skip-brew", "--skip-perl",
+                                 "--skip-lisp", "--no-launch"], cwd=self.repository,
+                                env=self.env, capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual((self.home / ".config/emacs").resolve(), self.repository.resolve())
+
     def test_existing_and_broken_configurations_are_preserved(self):
         for broken in (False, True):
             with self.subTest(broken=broken):
@@ -1355,14 +1443,15 @@ fi
     def test_editor_entry_supplies_a_complete_init_directory_argument(self):
         self.script("emacs-argomenti", 'printf "%s\\n" "$@" > "$GDEV_BOOTSTRAP_TEST_LOG"\n')
         self.env["EMACS"] = str(self.commands / "emacs-argomenti")
-        result = subprocess.run([str(ROOT / "bin/gdev"), "emacs"], env=self.env,
+        options = ["-nw", "--debug-init", "documento con spazi.txt"]
+        result = subprocess.run([str(ROOT / "bin/gdev"), "emacs", *options], env=self.env,
                                 text=True, capture_output=True, timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)
         args = self.log.read_text().splitlines()
         self.assertEqual(args[0], "--init-directory=" + str(ROOT))
         self.assertNotIn("--init-directory", args)
         self.assertTrue(Path(args[0].split("=", 1)[1], "init.el").is_file())
-        self.assertEqual(args[1:], ["--load", str(ROOT / "bin/gdev-startup-check.el")])
+        self.assertEqual(args[1:], ["--load", str(ROOT / "bin/gdev-startup-check.el"), *options])
 
 
 _voice_spec = importlib.util.spec_from_file_location("gdev_voice_contracts", ROOT / "test/gdev-voice-contract-test.py")

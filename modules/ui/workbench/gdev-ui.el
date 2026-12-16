@@ -341,26 +341,39 @@ mostrato dal puntatore.  Il colore accompagna sempre un testo leggibile."
                        (propertize label 'face face))))
     (if help (propertize badge 'help-echo help) badge)))
 
-(defun gdev-ui-insert-actions (actions &optional width)
+(defun gdev-ui-insert-actions (actions &optional width button-type)
   "Inserisci ACTIONS come pulsanti su righe larghe al più WIDTH pixel.
 Ogni azione è (ICONA RISERVA ETICHETTA COMANDO . PROPRIETÀ).  COMANDO è
 un comando o una funzione senza argomenti.  PROPRIETÀ accetta :primary
 per l'azione principale e :help per il suggerimento.  Una riga va a capo
-prima del pulsante che non ci sta; WIDTH predefinita è la finestra."
-  (let ((limit (or width (window-body-width nil t)))
+prima del pulsante che non ci sta. Senza WIDTH considera la finestra più
+stretta della vista. Un pulsante troppo largo conserva l'etichetta intera
+nel suggerimento e lascia lo spazio del simbolo al testo.
+BUTTON-TYPE permette di specializzare il pulsante nelle viste con Font Lock."
+  (let ((limit (or width (gdev-ui-buffer-pixel-width) (window-body-width nil t)))
         (gap (gdev-ui-string-pixel-width "   "))
         (used 0))
     (dolist (action actions)
       (pcase-let* ((`(,icon ,fallback ,label ,command . ,properties) action)
                    (face (if (plist-get properties :primary) 'gdev-ui-action-primary 'gdev-ui-action))
-                   (text (concat " " (gdev-ui-icon icon fallback nil face) " "
-                                 (propertize label 'face face) " "))
+                   (help (plist-get properties :help))
+                   (text (propertize (concat " " (gdev-ui-icon icon fallback nil face) " " label " ")
+                                     'face face))
                    (size (gdev-ui-string-pixel-width text)))
+        (when (> size limit)
+          (setq text (gdev-ui-fit-text (propertize label 'face face) limit
+                                       #'gdev-ui-string-pixel-width))
+          ;; Anche prima della prima disposizione il pulsante resta raggiungibile.
+          (when (string-empty-p text) (setq text (propertize "…" 'face face)))
+          (setq size (gdev-ui-string-pixel-width text))
+          (when (and help (not (equal text label)) (not (equal help label)))
+            (setq help (concat label "\n" help))))
         (cond ((zerop used))
               ((> (+ used gap size) limit) (insert "\n") (setq used 0))
               (t (insert "   ") (setq used (+ used gap))))
-        (insert-text-button text :type 'gdev-ui-action 'face face
-                            'help-echo (or (plist-get properties :help) label)
+        (insert-text-button text :type (or button-type 'gdev-ui-action) 'face face
+                            'gdev-ui-command command
+                            'help-echo (or help label)
                             'action (lambda (_)
                                       (if (commandp command)
                                           (call-interactively command)
@@ -421,9 +434,32 @@ identifica viste non testuali come la minimappa."
   "Restituisci non nil per l'area Appunti di Emacs."
   (equal (buffer-name buffer) "*scratch*"))
 
+(defconst gdev-ui--tool-titles
+  '(("*Messages*" . "Messaggi") ("*Warnings*" . "Avvisi")
+    ("*Backtrace*" . "Traccia delle chiamate") ("*Compile-Log*" . "Registro di compilazione")
+    ("*Async-native-compile-log*" . "Compilazione nativa")
+    ("*gdev-modules*" . "Moduli") ("*Completions*" . "Suggerimenti")
+    ("*Process List*" . "Processi") ("*Buffer List*" . "Documenti e strumenti")
+    ("*Help*" . "Aiuto") ("*info*" . "Manuale") ("*compilation*" . "Compilazione")
+    ("*eshell*" . "Interprete Lisp") ("*shell*" . "Terminale")
+    ("*Flymake log*" . "Registro diagnostica") ("*Packages*" . "Pacchetti")
+    ("*Occur*" . "Risultati nel documento") ("*xref*" . "Riferimenti")
+    ("*grep*" . "Ricerca") ("*Apropos*" . "Ricerca nella guida"))
+  "Titoli visibili degli strumenti standard. I nomi interni restano invariati.")
+
+(defun gdev-ui-tool-title (&optional buffer)
+  "Restituisci il titolo di BUFFER solo se è uno strumento noto senza file."
+  (with-current-buffer (or buffer (current-buffer))
+    (unless buffer-file-name
+      (let ((name (buffer-name)))
+        (when (string-prefix-p "*" name)
+          (cdr (assoc name gdev-ui--tool-titles)))))))
+
 (defun gdev-ui-buffer-name (&optional buffer)
   "Restituisci il nome di BUFFER da mostrare nell'interfaccia."
-  (if (gdev-ui-scratch-buffer-p buffer) "Appunti" (buffer-name buffer)))
+  (or (and (gdev-ui-scratch-buffer-p buffer) "Appunti")
+      (gdev-ui-tool-title buffer)
+      (buffer-name buffer)))
 
 (defun gdev-ui-buffer-unsaved-p (&optional buffer)
   "Indica che BUFFER contiene modifiche dell'utente non ancora salvate.
@@ -443,13 +479,18 @@ sola lettura che ridisegnano il proprio contenuto non hanno nulla da salvare."
     (gdev-ui-view-setup 'native)
     (setq-local header-line-format
                 (list "  " (propertize "Appunti" 'face 'gdev-ui-side-title)
-                      "  " (propertize (format-mode-line mode-name) 'face 'gdev-ui-secondary)))))
+                      "  " (propertize (if (eq major-mode 'lisp-interaction-mode)
+                                              "Emacs Lisp" (format-mode-line mode-name))
+                                            'face 'gdev-ui-secondary)))))
 
 (defconst gdev-ui--mode-labels
   '((fundamental-mode . "Testo semplice")
     (dired-mode . "Gestore file") (wdired-mode . "Rinomina file")
     (ibuffer-mode . "Documenti e strumenti") (Buffer-menu-mode . "Documenti e strumenti")
     (help-mode . "Aiuto") (helpful-mode . "Aiuto") (Info-mode . "Manuale")
+    (completion-list-mode . "Suggerimenti") (debugger-mode . "Traccia delle chiamate")
+    (process-menu-mode . "Processi") (package-menu-mode . "Pacchetti")
+    (occur-mode . "Risultati nel documento") (xref--xref-buffer-mode . "Riferimenti")
     (Custom-mode . "Preferenze") (messages-buffer-mode . "Messaggi")
     (compilation-mode . "Compilazione") (grep-mode . "Risultati di ricerca")
     (diff-mode . "Differenze") (flymake-project-diagnostics-mode . "Problemi")
@@ -462,6 +503,7 @@ sola lettura che ridisegnano il proprio contenuto non hanno nulla da salvare."
   "Restituisci il nome della vista o del linguaggio di BUFFER."
   (with-current-buffer (or buffer (current-buffer))
     (or (and (gdev-ui-scratch-buffer-p) "Appunti")
+        (gdev-ui-tool-title)
         (cl-loop for mode = major-mode then (get mode 'derived-mode-parent)
                  while mode
                  thereis (alist-get mode gdev-ui--mode-labels))

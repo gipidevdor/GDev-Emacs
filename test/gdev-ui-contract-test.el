@@ -146,6 +146,43 @@
     (should (eq buffer-face-mode-face 'fixed-pitch))
     (should (= tabulated-list-padding 2))))
 
+(ert-deftest gdev-test-ui-contract-actions-fit-a-single-long-command ()
+  "Anche un solo pulsante lungo resta entro il bordo e conserva comando e aiuto."
+  (with-temp-buffer
+    (let ((label "Cerca · is:open author:autore_con_nome_lungo 🍀")
+          (hint "Filtra con la ricerca")
+          pressed)
+      (dolist (width (mapcar (lambda (text)
+                               (gdev-ui-string-pixel-width
+                                (propertize text 'face 'gdev-ui-action-primary)))
+                             '("Cerca · is:open author:…" "Cerca · is:open…" "Cerca…" "…")))
+        (erase-buffer)
+        (setq pressed nil)
+        (gdev-ui-insert-actions
+         (list (list "search" "?" label (lambda () (setq pressed t)) :help hint :primary t))
+         width)
+        (goto-char (point-min))
+        (let ((button (button-at (point))))
+          (should button)
+          (should (<= (gdev-ui-string-pixel-width (button-label button)) width))
+          (should (equal (button-get button 'help-echo) (concat label "\n" hint)))
+          (should (eq (button-get button 'face) 'gdev-ui-action-primary))
+          (should (eq (keymap-lookup (button-get button 'keymap) "<mouse-1>") #'push-button))
+          (push-button)
+          (should pressed))))))
+
+(ert-deftest gdev-test-ui-contract-actions-use-the-narrowest-visible-window ()
+  "La barra considera lo spazio della vista anche quando il fuoco è altrove."
+  (with-temp-buffer
+    (cl-letf (((symbol-function 'gdev-ui-buffer-pixel-width) (lambda (&rest _) 16))
+              ((symbol-function 'gdev-ui-string-pixel-width) #'string-width))
+      (gdev-ui-insert-actions '(("open" "+" "Apri" ignore) ("refresh" "*" "Aggiorna" ignore)))
+      (should (= (count-lines (point-min) (point-max)) 2))
+      (goto-char (point-min))
+      (should (equal (string-trim (button-label (button-at (point)))) "+ Apri"))
+      (forward-line)
+      (should (equal (string-trim (button-label (button-at (point)))) "* Aggiorna")))))
+
 (ert-deftest gdev-test-ui-contract-filename-preserves-extension-and-glyphs ()
   "Le abbreviazioni mantengono l'estensione, il glifo e le loro proprietà."
   (let* ((accent (concat "Cafe" (string #x301)))
@@ -159,6 +196,29 @@
     (should (equal (gdev-ui-fit-file-name name 4 #'string-width) "Caf…"))
     (should (eq name (gdev-ui-fit-file-name name 100 #'string-width)))
     (should (equal (gdev-ui-fit-file-name ".gitignore" 5 #'string-width) ".git…"))))
+
+(ert-deftest gdev-test-ui-contract-italian-tool-titles ()
+  "Titolo, barra laterale e pannello condividono la stessa identità."
+  (pcase-dolist (`(,internal . ,title)
+                 '(("*Messages*" . "Messaggi") ("*Warnings*" . "Avvisi")
+                   ("*gdev-modules*" . "Moduli") ("*Help*" . "Aiuto")))
+    (let ((buffer (get-buffer internal)))
+      (unwind-protect
+          (with-current-buffer (get-buffer-create internal)
+            (should (equal (buffer-name) internal))
+            (should (equal (gdev-ui-buffer-name) title))
+            (should (equal (gdev-layout--panel-label (current-buffer)) title))
+            (should (equal (gdev-ui-mode-label) title))
+            (let ((buffer-file-name (expand-file-name internal)))
+              (should (equal (gdev-ui-buffer-name) internal))))
+        (unless buffer (kill-buffer internal)))))
+  (with-temp-buffer
+    (rename-buffer "Hit · Stato: esempio" t)
+    (setq-local mode-name "Hit · Stato" major-mode 'gdev-test-hit-mode)
+    (save-window-excursion
+      (set-window-buffer (selected-window) (current-buffer))
+      (cl-letf (((symbol-function 'gdev-command-sidebar--directory) (lambda () "/tmp/esempio/")))
+        (should (equal (nth 2 (gdev-command-sidebar--context (selected-window))) "Hit · Stato"))))))
 
 (ert-deftest gdev-test-ui-contract-scratch-and-editor-fallback ()
   "Appunti conserva il contenuto e il gruppo vuoto apre la vista iniziale."

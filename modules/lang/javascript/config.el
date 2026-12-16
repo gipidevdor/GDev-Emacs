@@ -32,6 +32,7 @@
 (defvar js-indent-level)
 (defvar typescript-ts-mode-indent-offset)
 (defvar js-base-mode-map)
+(declare-function js--mode-setup "js")
 
 (defconst gdev-js-modes '(js-ts-mode js-mode typescript-ts-mode tsx-ts-mode)
   "Modalità principali del codice JavaScript e TypeScript.")
@@ -45,13 +46,49 @@
 (setq js-indent-level 2
       typescript-ts-mode-indent-offset 2)
 
+(defun gdev-js--editing-fallback ()
+  "Mantieni i comandi e il linguaggio scelti anche senza un parser."
+  (when (and (memq major-mode '(js-ts-mode typescript-ts-mode tsx-ts-mode))
+             (not (and (treesit-available-p) (treesit-parser-list))))
+    ;; La modalità nativa resta attiva anche dopo il rifiuto della
+    ;; grammatica. Riusa rientro, colore e navigazione di js-mode, senza
+    ;; cambiare l'identità TypeScript usata da Eglot e da deno fmt.
+    (let ((mode-name mode-name)) (js--mode-setup))
+    (font-lock-refresh-defaults)
+    (kill-local-variable 'comment-setup-function)))
+
+;; Imposta il colore prima delle guide di rientro e dei ganci personali.
+(dolist (hook '(js-base-mode-hook typescript-ts-base-mode-hook))
+  (gdev-module-add-hook hook #'gdev-js--editing-fallback -90))
+
 ;;;; Server di linguaggio
+
+(defconst gdev-js--deno-settings '(:enable t :lint t)
+  "Valori iniziali per i file gestiti da Deno.")
+
+;; Il predicato di EIEIO viene generato solo al caricamento di Eglot.
+(declare-function gdev-js-deno-server--eieio-childp "config" (object))
+
+;; Dopo l'inizializzazione Deno chiede di nuovo le opzioni per ciascuna
+;; cartella. Una risposta vuota disattiva i completamenti senza deno.json.
+;; Specializza soltanto le connessioni Deno aperte dal modulo. Eglot rimane
+;; responsabile delle preferenze personali e delle variabili di cartella.
+(gdev-module-after-load 'eglot
+  (defclass gdev-js-deno-server (eglot-lsp-server) ())
+  (cl-defmethod eglot-handle-request :around
+    ((_server gdev-js-deno-server) (_method (eql workspace/configuration)) &key items)
+    (cl-map 'vector
+            (lambda (item value)
+              (if (and (not value) (equal (plist-get item :section) "deno"))
+                  gdev-js--deno-settings
+                value))
+            items (cl-call-next-method))))
 
 (gdev-set-eglot-server '((js-ts-mode :language-id "javascript")
                          (js-mode :language-id "javascript")
                          (typescript-ts-mode :language-id "typescript")
                          (tsx-ts-mode :language-id "typescriptreact"))
-                       '("deno" "lsp" :initializationOptions (:enable t :lint t)))
+                       `(gdev-js-deno-server "deno" "lsp" :initializationOptions ,gdev-js--deno-settings))
 
 (gdev-doctor-executable "deno" "brew install deno")
 

@@ -787,6 +787,8 @@ momento di inattività."
                               (format "%s %s%s" category module
                                       (if flags (format " %s" flags) "")))
                             gdev-modules "\n                 "))
+  (when-let* ((summary (gdev-modules-profile-summary)))
+    (gdev-cli--say "%s" summary))
   0)
 
 ;;;; gdev docs: la mappa dei tasti in Markdown
@@ -955,9 +957,23 @@ Il nucleo carica da solo, senza moduli né pacchetti."
     ((or 'nil '("--development")) t)
     (`("--reference" ,reference) (gdev-cli--operand-p reference))))
 
+(defun gdev-cli-enable-defaults ()
+  "Completa la selezione del profilo senza modificare i file privati."
+  (gdev-cli--read-modules t)
+  (let ((added (gdev-modules-enable-defaults)))
+    (if added
+        (progn
+          (gdev-cli--say "  Aggiunti %d moduli per il prossimo avvio" (length added))
+          (dolist (name added) (gdev-cli--say "  %s" name))
+          (gdev-cli--say "  Esegui gdev sync e riavvia Emacs."))
+      (gdev-cli--say "  Nessun modulo da aggiungere.")))
+  0)
+
 (defconst gdev-cli-commands
   '(("install" gdev-cli-install (:flags "--global-launchers")
      "Prepara il profilo e sincronizza. --global-launchers sceglie il profilo anche nelle icone macOS.")
+    ("attiva-moduli" gdev-cli-enable-defaults nil
+     "Aggiunge i moduli predefiniti mancanti e conserva le disattivazioni esplicite del profilo.")
     ("sync" gdev-cli-sync (:flags "-u" "--no-docs" "--native")
      "Allinea pacchetti e grammatiche e compila. -u aggiorna i pacchetti privati. --no-docs salta i manuali offline.")
     ("upgrade" gdev-cli-upgrade

@@ -434,6 +434,19 @@
   (let ((use-package-ensure-function #'ignore))
     (load (gdev-module-file :tools 'build ".el") nil t t))
   (with-temp-buffer
+    (require 'comint)
+    (comint-mode)
+    (compilation-shell-minor-mode 1)
+    (should (equal mode-name "Esecuzione"))
+    (should (equal (car (funcall compilation-exit-message-function 'exit 0 "finished\n"))
+                   "completata\n"))
+    (compilation-insert-annotation "-*- mode: " "compilation" "; default-directory: "
+                                   "\"/tmp/p/\"" " -*-\n")
+    (should (equal (get-text-property (point-min) 'display) "Cartella · "))
+    (should (string-search "default-directory: " (buffer-string)))
+    (compilation-insert-annotation "Esecuzione started at Mon Nov 17 12:00:00\n\n" "2.50 s" "\n")
+    (should (string-suffix-p "2.50 s\n" (buffer-string))))
+  (with-temp-buffer
     (compilation-mode)
     (let ((inhibit-read-only t))
       (compilation-insert-annotation "Compilazione started at Mon Nov 17 12:00:00\n\n" "make\n")
@@ -442,6 +455,41 @@
       (should (string-match-p "Compilazione avviata il [a-z]\\{3\\} [0-9]+ [a-z]\\{3\\} [0-9:]\\{8\\}" text))
       (should (string-match-p " il [a-z]\\{3\\} [0-9]+ [a-z]\\{3\\} [0-9:]\\{8\\}, durata 4,20 s" text))
       (should-not (string-match-p "started at\\|duration\\| at [A-Z]" text)))))
+
+(ert-deftest gdev-test-service-buffers-use-italian-navigation ()
+  "L'aiuto descrive come tornare indietro e l'interprete si presenta in italiano."
+  (let ((directory (make-temp-file "gdev-test-lingua-" t))
+        (process-environment (copy-sequence process-environment)))
+    (unwind-protect
+        (progn
+          (setenv "GDEV_STATE_DIR" (expand-file-name "stato" directory))
+          (setenv "GDEV_USER_DIR" (expand-file-name "utente" directory))
+          (with-temp-buffer
+            (let ((status
+                   (call-process
+                    (expand-file-name invocation-name invocation-directory)
+                    nil t nil "--batch" "-Q"
+                    "-l" (gdev-config-file "early-init.el")
+                    "-L" (gdev-config-file "lisp")
+                    "--eval" "(progn (require 'package) (package-activate-all) (require 'gdev-modules))"
+                    "-l" (gdev-config-file "lisp/gdev-core.el")
+                    "-l" (gdev-module-file :term 'eshell ".el")
+                    "--eval"
+                    (prin1-to-string
+                     '(progn
+                        (require 'help-mode)
+                        (cl-assert (equal help-back-label "[Indietro]"))
+                        (cl-assert (equal help-forward-label "[Avanti]"))
+                        (help-window-display-message
+                         "Type \\<help-map>\\[help-quit] to restore previous buffer" (selected-window) t)
+                        (let ((default-directory (file-name-as-directory (getenv "GDEV_STATE_DIR"))))
+                          (gdev-eshell-here)
+                          (cl-assert (string-prefix-p "Interprete Lisp di Emacs" (buffer-string))))
+                        (kill-emacs 0))))))
+              (ert-info ((buffer-string))
+                (should (eql status 0))
+                (should (string-search "per tornare al documento precedente" (buffer-string)))))))
+      (delete-directory directory t))))
 
 (ert-deftest gdev-test-environment-failure-names-its-cause ()
   "Il messaggio di un ambiente non disponibile riporta l'errore di mise."
@@ -578,6 +626,234 @@
   (dolist (file '("/p/src/main.c" "/p/README.md" "/p/environment.el" nil))
     (should-not (gdev-sensitive-file-p file))))
 
+(defvar cape-dabbrev-buffer-function)
+(defvar cape-keyword-list)
+(defvar corfu-auto-prefix)
+(defvar treesit-auto-install-grammar)
+
+(defun gdev-test-corfu--candidates ()
+  "Chiedi le proposte attraverso lo stesso percorso della digitazione."
+  (let* ((result (run-hook-wrapped 'completion-at-point-functions
+                                   #'corfu--capf-wrapper corfu-auto-prefix))
+         (state (plist-get (nthcdr 4 result) :corfu--state)))
+    (alist-get 'corfu--candidates state)))
+
+(ert-deftest gdev-test-corfu-italian-opening-messages ()
+  "Cambia solo le etichette, mai il candidato o un messaggio esterno."
+  (require 'cape-keyword)
+  (require 'gdev-core)
+  (with-temp-buffer
+    (delay-mode-hooks (python-mode))
+    (insert "retu")
+    (let ((result (cape-keyword)))
+      (should (member "return" (all-completions "retu" (nth 2 result))))
+      (should (equal " Parola chiave"
+                     (funcall (plist-get (nthcdr 3 result) :annotation-function) "return")))))
+  (should (equal "Rientro impostato per bash"
+                 (gdev-core--echo-italian "Indentation setup for shell type bash")))
+  (should (equal "Documento analizzato" (gdev-core--echo-italian "Analyzing the buffer...done")))
+  (should-not (gdev-core--echo-italian "Git: Nothing to change"))
+  (should-not (gdev-core--echo-italian "build.log for help)"))
+  (let* ((key (propertize "C-h" 'face 'help-key-binding))
+         (result (gdev-core--echo-italian (concat "C-c- (" key " for help)"))))
+    (should (equal-including-properties result (concat "C-c- (" key " per la guida)")))))
+
+(ert-deftest gdev-test-corfu-timer-respects-selected-window-during-background-work ()
+  "Il timer usa il documento visibile anche durante un processo asincrono."
+  (require 'corfu-auto)
+  (save-window-excursion
+    (with-temp-buffer
+      (let* ((source (current-buffer))
+             (seen nil)
+             (completion-at-point-functions
+              (list (lambda () (push (current-buffer) seen) nil))))
+        (set-window-buffer (selected-window) source)
+        (insert "retu")
+        (let ((tick (corfu-auto--tick)))
+          (with-temp-buffer
+            (corfu-auto--complete-deferred tick)
+            (should-not (eq (current-buffer) source)))
+          (should (equal seen (list source)))
+          (insert "r")
+          (with-temp-buffer (corfu-auto--complete-deferred tick))
+          (should (equal seen (list source)))
+          (let ((tick (corfu-auto--tick)))
+            (with-temp-buffer
+              (set-window-buffer (selected-window) (current-buffer))
+              (with-current-buffer source (corfu-auto--complete-deferred tick))))
+          (should (equal seen (list source))))))))
+
+(ert-deftest gdev-test-corfu-completes-new-code-and-preserves-case ()
+  (load (gdev-module-file :completion 'corfu ".el") nil t t)
+  (require 'corfu-auto)
+  (require 'cape)
+  (should corfu-auto)
+  (should (= corfu-auto-prefix 2))
+  (dolist (mode '(python-mode js-mode c++-mode cperl-mode))
+    (with-temp-buffer
+      (delay-mode-hooks (funcall mode))
+      (corfu-mode 1)
+      (should (memq 'corfu-auto--post-command post-command-hook))
+      (let ((cape-dabbrev-buffer-function #'current-buffer)
+            (completion-styles '(basic)))
+        (insert "r")
+        (should-not (gdev-test-corfu--candidates))
+        (insert "etu")
+        (should (member "return" (gdev-test-corfu--candidates)))
+        (insert "rn returnCode\nretu")
+        (let ((candidates (gdev-test-corfu--candidates)))
+          (should (= 1 (cl-count "return" candidates :test #'equal)))
+          (should (member "returnCode" candidates))))))
+  (with-temp-buffer
+    (python-mode)
+    (let ((cape-dabbrev-buffer-function #'current-buffer))
+      (insert "\"retu")
+      (should (nth 3 (syntax-ppss)))
+      (should-not (member "return" (gdev-test-corfu--candidates))))))
+
+(ert-deftest gdev-test-corfu-fills-language-gaps-locally ()
+  "Completa un file nuovo anche senza server, conservando le preferenze di Cape."
+  (load (gdev-module-file :completion 'corfu ".el") nil t t)
+  (require 'corfu-auto)
+  (require 'cape-keyword)
+  (require 'zig-mode)
+  (require 'terraform-mode)
+  (require 'typescript-ts-mode)
+  (require 'go-ts-mode)
+  (let ((treesit-auto-install-grammar 'never)
+        (cape-dabbrev-buffer-function #'current-buffer)
+        (completion-styles '(basic))
+        (before (copy-tree cape-keyword-list)))
+    (pcase-dolist (`(,mode ,prefix ,word)
+                   '((typescript-ts-mode "retu" "return")
+                     (tsx-ts-mode "inte" "interface")
+                     (go-mod-ts-mode "req" "require")
+                     (zig-mode "comp" "comptime")
+                     (zig-mode "retu" "return")
+                     (hcl-mode "tru" "true")
+                     (terraform-mode "res" "resource")
+                     (terraform-mode "prov" "provider")
+                     (terraform-mode "fal" "false")))
+      (ert-info ((format "%s, prefisso %s" mode prefix))
+        (with-temp-buffer
+          (delay-mode-hooks (funcall mode))
+          (corfu-mode 1)
+          (insert prefix)
+          (should (member word (gdev-test-corfu--candidates)))
+          (let* ((own (concat prefix "Privato"))
+                 (cape-keyword-list (cons (list mode own) cape-keyword-list)))
+            (should (equal (gdev-test-corfu--candidates) (list own))))
+          (let ((cape-keyword-list (cons (list mode) cape-keyword-list)))
+            (should-not (gdev-test-corfu--candidates))))))
+    (should (equal before cape-keyword-list))))
+
+(ert-deftest gdev-test-corfu-objc-keeps-private-keywords ()
+  "Objective-C eredita il vocabolario predefinito, rispettando le scelte private."
+  (require 'cape-keyword)
+  (with-temp-buffer
+    (delay-mode-hooks (objc-mode))
+    (insert "retu")
+    (let ((standard (nth 2 (cape-keyword))))
+      (should (member "return" standard))
+      (should (member "@interface" standard)))
+    (let ((cape-keyword-list '((objc-mode "@interface" "retuPrivato") (c-mode "return"))))
+      (should (equal (nth 2 (cape-keyword)) '("@interface" "retuPrivato"))))))
+
+(ert-deftest gdev-test-corfu-completes-local-project-and-data-files ()
+  "Le parole dei file nuovi sono disponibili anche senza un server."
+  (load (gdev-module-file :completion 'corfu ".el") nil t t)
+  (require 'corfu-auto)
+  (require 'cape-keyword)
+  (require 'web-mode)
+  (let ((treesit-auto-install-grammar 'never)
+        (cape-dabbrev-buffer-function #'current-buffer)
+        (completion-styles '(basic)))
+    (pcase-dolist (`(,mode ,prefix ,word)
+                   '((objc-mode "retu" "return")
+                     (cmake-ts-mode "add_exe" "add_executable")
+                     (lisp-mode "(defu" "defun")
+                     (sh-mode "retu" "return")
+                     (makefile-gmake-mode "ifne" "ifneq")
+                     (sql-mode "SEL" "SELECT")
+                     (sql-mode "sel" "select")
+                     (web-mode "<arti" "article")
+                     (nxml-mode "<!DOC" "DOCTYPE")
+                     (toml-ts-mode "key = tru" "true")
+                     (yaml-ts-mode "key: tru" "true")
+                     (js-json-mode "{\"key\": fal" "false")))
+      (ert-info ((format "%s, prefisso %s" mode prefix))
+        (with-temp-buffer
+          (delay-mode-hooks (funcall mode))
+          (corfu-mode 1)
+          (insert prefix)
+          (should (member word (gdev-test-corfu--candidates))))))))
+
+(ert-deftest gdev-test-corfu-yields-to-server-and-falls-back-on-empty-results ()
+  (load (gdev-module-file :completion 'corfu ".el") nil t t)
+  (require 'corfu-auto)
+  (require 'eglot)
+  (require 'cape)
+  (with-temp-buffer
+    (delay-mode-hooks (python-mode))
+    (insert "retu")
+    (let* ((cape-dabbrev-buffer-function #'current-buffer)
+           (completion-styles '(basic))
+           (server (lambda () (list (point-min) (point-max) '("returnType"))))
+           (completion-at-point-functions (list server t)))
+      (should (advice-member-p #'cape-wrap-nonexclusive 'eglot-completion-at-point))
+      (should (equal (gdev-test-corfu--candidates) '("returnType")))
+      (setq completion-at-point-functions
+            (list (lambda () (cape-wrap-nonexclusive
+                              (lambda () (list (point-min) (point-max) '("absent"))))) t))
+      (should (member "return" (gdev-test-corfu--candidates))))))
+
+(ert-deftest gdev-test-corfu-falls-back-after-eglot-request-error ()
+  "Un errore JSON-RPC differito non deve escludere le fonti locali."
+  (load (gdev-module-file :completion 'corfu ".el") nil t t)
+  (require 'corfu-auto)
+  (require 'eglot)
+  (require 'cape)
+  (with-temp-buffer
+    (delay-mode-hooks (python-mode))
+    (insert "retu")
+    (let* ((cape-dabbrev-buffer-function #'current-buffer)
+           (completion-at-point-functions '(eglot-completion-at-point t))
+           (calls 0)
+           (table (lambda (_input _pred action)
+                    (when (eq action t)
+                      (cl-incf calls)
+                      (signal 'jsonrpc-error '("ContentModified")))))
+           (server (lambda () (list (point-min) (point-max) table))))
+      (unwind-protect
+          (progn
+            (advice-add 'eglot-completion-at-point :override server '((depth . 90)))
+            (should (member "return" (gdev-test-corfu--candidates)))
+            (should (= calls 1))
+            (setq table '("returnType"))
+            (should (equal (gdev-test-corfu--candidates) '("returnType"))))
+        (advice-remove 'eglot-completion-at-point server)))))
+
+(defvar gdev-corfu-eglot-timeout)
+
+(ert-deftest gdev-test-corfu-bounds-only-interruptible-eglot-queries ()
+  "Il server muto cede al completamento locale e i tasti restano all'editor."
+  (load (gdev-module-file :completion 'corfu ".el") nil t t)
+  (let* ((gdev-corfu-eglot-timeout 0.02)
+         (slow (lambda (&rest _) (sleep-for 0.08) '("returnType")))
+         (make-table (lambda (fun)
+                       (nth 2 (gdev-corfu--eglot-table (list 1 5 fun))))))
+    (let ((throw-on-input 'input))
+      (should-not (funcall (funcall make-table slow) "retu" nil t))
+      (dolist (reply (list #'ignore (lambda (&rest _) (signal 'jsonrpc-error '("ContentModified")))))
+        (let ((unread-command-events (list ?x)))
+          (should (eq t (catch 'input
+                          (funcall (funcall make-table reply) "retu" nil t)
+                          'stale)))
+          (should (equal unread-command-events (list ?x))))))
+    (let ((throw-on-input nil))
+      (should (equal (funcall (funcall make-table slow) "retu" nil t)
+                     '("returnType"))))))
+
 (ert-deftest gdev-test-completion-table-carries-its-metadata ()
   "La tabella con metadati funziona anche senza `completion-table-with-metadata' di Emacs 31."
   (let ((table (gdev-completion-table-with-metadata
@@ -653,7 +929,7 @@
 
 (ert-deftest gdev-test-project-build-root-follows-the-build-module ()
   "Debug, profilo e copertura usano la radice di compilazione, o quella del progetto."
-  (cl-letf (((symbol-function 'gdev-project-root) (lambda (&rest _) "/progetto/")))
+  (cl-letf (((symbol-function 'project-current) (lambda (&rest _) '(transient . "/progetto/"))))
     (cl-letf (((symbol-function 'gdev-build--root) nil))
       (fmakunbound 'gdev-build--root)
       (should (equal (gdev-project-build-root) "/progetto/")))

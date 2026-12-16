@@ -22,10 +22,7 @@
 (defun gdev-java-command (action root)
   "Scegli Maven o Gradle per ACTION in ROOT."
   (let* ((maven (gdev-project-file-exists-p root "pom.xml"))
-         (wrapper (if maven "mvnw" "gradlew"))
-         (program (cond ((file-executable-p (expand-file-name wrapper root)) (concat "./" wrapper))
-                        (maven "mvn")
-                        (t "gradle")))
+         (program (gdev-java-build-program root))
          (task (pcase action
                  ('build (if maven "package" "assemble"))
                  ('test "test")

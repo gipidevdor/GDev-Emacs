@@ -64,6 +64,53 @@
 (setq c-ts-mode-indent-offset 4
       c-ts-mode-indent-style 'k&r)
 
+;;;; CMake senza grammatica
+
+(defun gdev-cc--cmake-indent ()
+  "Allinea argomenti e blocchi di CMake senza richiedere un parser."
+  (let* ((distance (- (point-max) (point)))
+         (step (or (bound-and-true-p cmake-ts-indent-offset)
+                   (bound-and-true-p cmake-ts-mode-indent-offset) 2))
+         (column
+          (save-excursion
+            (back-to-indentation)
+            (let* ((state (syntax-ppss)) (open (nth 1 state)) (case-fold-search t))
+              (cond
+               ((nth 3 state) (current-indentation))
+               (open
+                (let ((closing (eq (char-after) ?\))))
+                  (goto-char open)
+                  (+ (current-indentation) (if closing 0 step))))
+               (t
+                (let ((closing (looking-at-p
+                                (rx (or "else" "elseif" (seq "end" (or "if" "while" "foreach" "function" "macro" "block")))
+                                    (* blank) "("))))
+                  (forward-comment (- (point)))
+                  (if (bobp) 0
+                    (when (eq (char-before) ?\)) (ignore-errors (backward-sexp)))
+                    (back-to-indentation)
+                    (max 0 (+ (current-indentation)
+                              (if (looking-at-p (rx (or "if" "else" "elseif" "while" "foreach"
+                                                       "function" "macro" "block") (* blank) "("))
+                                  step 0)
+                              (if closing (- step) 0)))))))))))
+    (indent-line-to column)
+    (when (> (- (point-max) distance) (point))
+      (goto-char (- (point-max) distance)))))
+
+(defun gdev-cc--cmake-fallback ()
+  "Attiva i commenti prima di Hideshow e la colorazione senza grammatica."
+  (when (and (eq major-mode 'cmake-ts-mode) (not (bound-and-true-p treesit-primary-parser)))
+    (unless comment-start
+      (setq-local comment-start "# " comment-end "" comment-start-skip "#+ *"))
+    (unless font-lock-defaults
+      (setq-local font-lock-defaults
+                  '((("^[ \t]*\\([[:alpha:]_][[:alnum:]_]*\\)[ \t]*(" 1 'font-lock-function-call-face)))))
+    (when (eq indent-line-function #'indent-relative)
+      (setq-local indent-line-function #'gdev-cc--cmake-indent))))
+
+(gdev-module-add-hook 'prog-mode-hook #'gdev-cc--cmake-fallback -90)
+
 ;;;; clangd
 
 (defun gdev-cc-llvm-tool (name)

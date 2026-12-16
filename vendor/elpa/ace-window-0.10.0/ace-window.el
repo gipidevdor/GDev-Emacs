@@ -1,4 +1,5 @@
 ;;; ace-window.el --- Quickly switch windows. -*- lexical-binding: t -*-
+;; GDev 2026-12-15 (abo-abo/ace-window@c7cb315c14e3) Mantiene punto e scorrimento copiando la finestra.
 ;; GDev 2026-11-19: Conservazione dei collegamenti dinamici del selettore di finestre.
 
 ;; Copyright (C) 2015-2020  Free Software Foundation, Inc.
@@ -818,10 +819,14 @@ Switch the current window to the previous buffer."
     (switch-to-buffer buffer)))
 
 (defun aw-copy-window (window)
-  "Copy the current buffer to WINDOW."
-  (let ((buffer (current-buffer)))
+  "Copy the current buffer to WINDOW - including window-start and point."
+  (let ((buffer (current-buffer))
+        (window-start (window-start))
+        (point (point)))
     (aw-switch-to-window window)
-    (switch-to-buffer buffer)))
+    (switch-to-buffer buffer)
+    (set-window-start (frame-selected-window) window-start)
+    (goto-char point)))
 
 (defun aw-split-window-vert (window)
   "Split WINDOW vertically."

@@ -378,6 +378,11 @@
          (directory (expand-file-name "build separata/" root))
          (scope (gdev-build-scope root directory))
          (gdev-build--active nil)
+         (process-connection-type t)
+         (compilation-start-hook
+          (cons (lambda (process)
+                  (when gdev-macos-p (should-not (process-tty-name process))))
+                compilation-start-hook))
          (command "printf '%s:%s\\n' OUTPUT originale")
          (edited "printf '%s:%s\\n' OUTPUT modificato")
          tracked plain)

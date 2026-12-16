@@ -51,9 +51,12 @@
   "L'uscita 2 conserva stderr e offre la stessa apertura da clic e Invio."
   (gdev-test-discovery--with-view
     (let (called shown)
-      (gdev-project-view--start
-       '("sh" "-c" "printf 'ModuleNotFoundError: missing_dependency\n' >&2; exit 2")
-       root (lambda (_) (setq called t)))
+      (let ((process-connection-type t))
+        (should-not
+         (process-tty-name
+          (gdev-project-view--start
+           '("sh" "-c" "printf 'ModuleNotFoundError: missing_dependency\n' >&2; exit 2")
+           root (lambda (_) (setq called t))))))
       (gdev-test-discovery--await)
       (should-not called)
       (should (string-match-p "uscita 2" gdev-project-view--status))

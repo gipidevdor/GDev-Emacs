@@ -219,26 +219,31 @@ ricorda finché resta eseguibile: ogni chiamata a xcrun costa un processo."
 (declare-function project-root "project")
 (declare-function gdev-workspace-directory "gdev-workspace-roots" (&optional directory frame))
 
-(defun gdev-default-directory ()
+(defun gdev-default-directory (&optional use-workspace)
   "Restituisce la cartella da cui parte un comando di progetto.
 Mentre è in corso un comando di «Cambia progetto» è la cartella scelta,
 altrimenti usa la cartella del documento. Per un buffer senza file, una
-cartella estranea allo spazio cede il posto alla cartella dello spazio."
+cartella estranea allo spazio cede il posto alla cartella dello spazio.
+Con USE-WORKSPACE considera le cartelle registrate anche senza Workbench."
   (or (bound-and-true-p project-current-directory-override)
-      (and (bound-and-true-p gdev-layout-mode) (not buffer-file-name)
+      (and (or use-workspace (bound-and-true-p gdev-layout-mode)) (not buffer-file-name)
            (fboundp 'gdev-workspace-directory)
            (when-let* ((workspace (gdev-workspace-directory default-directory)))
              (unless (string-prefix-p workspace (file-name-as-directory (expand-file-name default-directory)))
                workspace)))
       default-directory))
 
+(defun gdev-project-detected-root (directory)
+  "Restituisci la radice riconosciuta da project.el per DIRECTORY, o nil."
+  (when-let* ((project (project-current nil directory)))
+    (file-name-as-directory (expand-file-name (project-root project)))))
+
 (defun gdev-project-root (&optional directory)
   "Restituisce la radice del progetto che contiene DIRECTORY, o DIRECTORY.
 Senza DIRECTORY parte da `gdev-default-directory'."
-  (let* ((directory (or directory (gdev-default-directory)))
-         (project (project-current nil directory)))
-    (file-name-as-directory
-     (expand-file-name (if project (project-root project) directory)))))
+  (let ((directory (or directory (gdev-default-directory))))
+    (or (gdev-project-detected-root directory)
+        (file-name-as-directory (expand-file-name directory)))))
 
 (defun gdev-project-name (&optional directory)
   "Restituisce un nome breve per il progetto che contiene DIRECTORY."
@@ -430,19 +435,30 @@ seconda chiamata rilegge le osservazioni dei fornitori e gli strumenti locali."
         (apply function arguments))
     (apply function arguments)))
 
+(defvar-local gdev--compilation-pipe-name nil
+  "Funzione di nome condivisa dalla compilazione su pipe e dalle ripetizioni.")
+
 (defun gdev--compilation-inherit-environment (function &rest arguments)
   "Come `gdev-inherit-environment', per FUNCTION `compilation-start'.
 Il buffer di compilazione conserva l'ambiente, così anche la ripetizione
 (recompile, tasto g) usa le stesse versioni degli strumenti."
   (gdev-require-project-environment)
-  (let ((local (local-variable-p 'process-environment))
-        (environment process-environment)
-        (path exec-path)
-        (buffer (apply #'gdev-inherit-environment function arguments)))
-    (when (and local (buffer-live-p buffer))
+  (let* ((local (local-variable-p 'process-environment))
+         (environment process-environment)
+         (path exec-path)
+         ;; `recompile' conserva la funzione di nome fra i suoi argomenti.
+         ;; Non cambiare il trasporto di altri comandi partiti dal pannello.
+         (pipe (and gdev--compilation-pipe-name
+                    (eq (nth 2 arguments) gdev--compilation-pipe-name)))
+         (process-connection-type (unless pipe process-connection-type))
+         (buffer (apply #'gdev-inherit-environment function arguments)))
+    (when (and (or local pipe) (buffer-live-p buffer))
       (with-current-buffer buffer
-        (setq-local process-environment environment
-                    exec-path path)))
+        (when local
+          (setq-local process-environment environment
+                      exec-path path))
+        (when pipe
+          (setq-local gdev--compilation-pipe-name (nth 2 arguments)))))
     buffer))
 
 (advice-add 'compilation-start :around #'gdev--compilation-inherit-environment)
@@ -487,7 +503,15 @@ buffer di compilazione."
       ;; processo già concluso delete-process conserva lo stato di uscita.
       (when (and (buffer-live-p output) (eq previous (get-buffer-process output)))
         (delete-process previous)))
-    (compilation-start command interactive (lambda (_mode) (format "*%s*" name)))))
+    ;; Su macOS un processo breve può chiudere il terminale prima che
+    ;; Emacs legga l'output. Comint e le sessioni remote conservano il PTY.
+    (let* ((name-function (lambda (_mode) (format "*%s*" name)))
+           (pipe (and gdev-macos-p (not interactive) (not (file-remote-p default-directory))))
+           (process-connection-type (unless pipe process-connection-type))
+           (buffer (compilation-start command interactive name-function)))
+      (when (and pipe (buffer-live-p buffer))
+        (with-current-buffer buffer (setq-local gdev--compilation-pipe-name name-function)))
+      buffer)))
 
 (defvar gdev-maintenance--process nil "Manutenzione del profilo in corso in questa istanza.")
 

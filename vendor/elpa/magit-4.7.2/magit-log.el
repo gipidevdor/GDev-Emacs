@@ -2,6 +2,8 @@
 
 ;; Modificato per GDev-Emacs il 2026-11-15 e il 2026-11-17: testi dell’interfaccia in italiano.
 
+;; Modificato per Hit il 2026-12-15: cronologia e comandi di selezione in italiano.
+
 ;; Copyright (C) 2008-2026 The Magit Project Contributors
 
 ;; Author: Jonas Bernoulli <emacs.magit@jonas.bernoulli.dev>
@@ -97,8 +99,8 @@ someone actually customized it."
 
 (defcustom magit-log-revision-headers-format "\
 %+b%+N
-Author:    %aN <%aE>
-Committer: %cN <%cE>"
+Autore:     %aN <%aE>
+Commit di:  %cN <%cE>"
   "Additional format string used with the `++header' argument."
   :package-version '(magit . "3.2.0")
   :group 'magit-log
@@ -486,38 +488,38 @@ commits before and half after."
    (7 magit-log:--since)
    (7 magit-log:--until)
    (magit-log:--grep)
-   (7 "-i" "Search case-insensitive" ("-i" "--regexp-ignore-case"))
-   (7 "-I" "Invert search pattern"   "--invert-grep")
+   (7 "-i" "Ignora maiuscole e minuscole" ("-i" "--regexp-ignore-case"))
+   (7 "-I" "Inverti la ricerca"   "--invert-grep")
    (magit-log:-G)     ;2
    (magit-log:-S)     ;2
    (magit-log:-L)     ;2
-   (7 "=M" "Only merges"            "--merges")
-   (7 "=m" "Omit merges"            "--no-merges")
-   (7 "=p" "First parent"           "--first-parent")]
-  ["History simplification"
+   (7 "=M" "Solo unioni"            "--merges")
+   (7 "=m" "Escludi unioni"            "--no-merges")
+   (7 "=p" "Primo genitore"           "--first-parent")]
+  ["Selezione della cronologia"
    :if magit-log-infix-arguments--show-p
-   (  "-D" "Simplify by decoration"                  "--simplify-by-decoration")
+   (  "-D" "Limita ai riferimenti"                  "--simplify-by-decoration")
    (magit:--)
-   (  "-f" "Follow renames when showing single-file log"     "--follow") ;3
-   (6 "/s" "Only commits changing given paths"               "--sparse")
-   (7 "/d" "Only selected commits plus meaningful history"   "--dense")
-   (7 "/a" "Only commits existing directly on ancestry path" "--ancestry-path")
-   (6 "/f" "Do not prune history"                            "--full-history")
-   (7 "/m" "Prune some history"                              "--simplify-merges")]
+   (  "-f" "Segui i cambi di nome del file"     "--follow") ;3
+   (6 "/s" "Solo modifiche ai percorsi scelti"               "--sparse")
+   (7 "/d" "Commit scelti e cronologia rilevante"   "--dense")
+   (7 "/a" "Solo antenati diretti" "--ancestry-path")
+   (6 "/f" "Cronologia completa"                            "--full-history")
+   (7 "/m" "Semplifica le unioni"                              "--simplify-merges")]
   ["Ordine dei commit"
    :if magit-log-infix-arguments--show-p
    (magit-log:--*-order)
-   ("-r" "Reverse order" "--reverse")]
-  ["Formatting"
+   ("-r" "Ordine inverso" "--reverse")]
+  ["Aspetto"
    :if magit-log-infix-arguments--show-p
-   ("-g" "Show graph"          "--graph")          ;1
-   ("-c" "Show graph in color" "--color")          ;2
+   ("-g" "Mostra il grafico"          "--graph")          ;1
+   ("-c" "Mostra il grafico a colori" "--color")          ;2
    (magit-log:--graph-lane-limit :level 5)         ;TODO
-   ("-d" "Show refnames"       "--decorate")       ;3
-   ("=S" "Show signatures"     "--show-signature") ;1
-   ("-h" "Show header"         "++header")         ;4
-   ("-p" "Show diffs"          ("-p" "--patch"))   ;2
-   ("-s" "Show diffstats"      "--stat")])         ;2
+   ("-d" "Mostra i nomi dei riferimenti"       "--decorate")       ;3
+   ("=S" "Mostra le firme"     "--show-signature") ;1
+   ("-h" "Mostra l’intestazione"         "++header")         ;4
+   ("-p" "Mostra le differenze"          ("-p" "--patch"))   ;2
+   ("-s" "Mostra il riepilogo"      "--stat")])         ;2
 
 (defun magit-log-infix-arguments--show-p ()
   (if (eq (oref (transient-prefix-object) command) 'magit-log-refresh)
@@ -535,25 +537,25 @@ commits before and half after."
     ("l"                     magit-log-current)
     ("o" "Altro"             magit-log-other)
     ("h" "HEAD"              magit-log-head :level 0)
-    ("u" "related"           magit-log-related)]
+    ("u" "Rami correlati"           magit-log-related)]
    [""
     ("L" "Rami locali"    magit-log-branches)
     ("b" "Tutti i rami"      magit-log-all-branches)
-    ("a" "all references"    magit-log-all)
-    ("R" "reflog objects"    magit-log-reflog            :level 0)
-    ("B" "matching branches" magit-log-matching-branches :level 7)
-    ("T" "matching tags"     magit-log-matching-tags     :level 7)
-    ("m" "merged"            magit-log-merged            :level 7)]
+    ("a" "Tutti i riferimenti"    magit-log-all)
+    ("R" "Oggetti del registro"    magit-log-reflog            :level 0)
+    ("B" "Rami corrispondenti" magit-log-matching-branches :level 7)
+    ("T" "Tag corrispondenti"     magit-log-matching-tags     :level 7)
+    ("m" "Commit integrati"            magit-log-merged            :level 7)]
    ["Cronologia dei riferimenti"
     ("r" "Corrente"           magit-reflog-current)
     ("O" "Altro"             magit-reflog-other)
     ("H" "HEAD"              magit-reflog-head)]
    [:if-non-nil magit-wip-mode
     :description "Cronologia del lavoro in corso"
-    ("i" "index"             magit-wip-log-index)
-    ("w" "worktree"          magit-wip-log-worktree)]
+    ("i" "Indice"             magit-wip-log-index)
+    ("w" "Albero di lavoro"          magit-wip-log-worktree)]
    ["Altro"
-    ("s" "shortlog"          magit-shortlog)]])
+    ("s" "Riepilogo"          magit-shortlog)]])
 
 ;;;###autoload(autoload 'magit-log-refresh "magit-log" nil t)
 (transient-define-prefix magit-log-refresh ()
@@ -570,9 +572,9 @@ commits before and half after."
    ("-c" "Mostra il grafico a colori"      "--color")
    ("-d" "Mostra i nomi dei riferimenti"            "--decorate")]
   [["Aggiorna"
-    ("g" "buffer"                   magit-log-refresh)
-    ("s" "buffer and set defaults"  transient-set-and-exit)
-    ("w" "buffer and save defaults" transient-save-and-exit)]
+    ("g" "Vista corrente"                   magit-log-refresh)
+    ("s" "Usa come predefiniti"  transient-set-and-exit)
+    ("w" "Salva come predefiniti" transient-save-and-exit)]
    ["Margine"
     (magit-toggle-margin)
     (magit-cycle-margin-style)
@@ -580,7 +582,7 @@ commits before and half after."
     (magit-toggle-log-margin-style)]
    [:if-mode magit-log-mode
     :description "Attiva o disattiva"
-    ("b" "buffer lock"              magit-toggle-buffer-lock)]]
+    ("b" "Blocco della vista"              magit-toggle-buffer-lock)]]
   (interactive)
   (cond
     ((not (eq transient-current-command 'magit-log-refresh))
@@ -671,7 +673,7 @@ commits before and half after."
 
 (defun magit-read-file-trace (&rest _ignored)
   (let ((file  (magit-read-file-from-rev "HEAD" "File"))
-        (trace (magit-read-string "Trace")))
+        (trace (magit-read-string "Righe o funzione")))
     (concat trace ":" file)))
 
 ;;;; Setup Commands
@@ -685,7 +687,7 @@ commits before and half after."
       (let ((crm-separator "\\(\\.\\.\\.?\\|[, ]\\)")
             (crm-local-completion-map magit-log-read-revs-map))
         (split-string (magit-completing-read-multiple
-                       "Log rev,s: "
+                       "Revisioni da mostrare: "
                        (magit-list-refnames nil t)
                        nil 'any nil 'magit-revision-history
                        (or (magit-branch-or-commit-at-point)
@@ -696,12 +698,12 @@ commits before and half after."
 
 (defun magit-log-read-pattern (option)
   "Read a string from the user to pass as parameter to OPTION."
-  (magit-read-string (format "Type a pattern to pass to %s" option)))
+  (magit-read-string (format "Criterio per %s" option)))
 
 ;;;###autoload(autoload 'magit-log-current "magit-log" nil t)
 (transient-define-suffix magit-log-current (&optional args files)
   "Show log for the current branch, or `HEAD' if no branch is checked out."
-  :description (##if (magit-get-current-branch) "current" "HEAD")
+  :description (##if (magit-get-current-branch) "Ramo corrente" "HEAD")
   (interactive (magit-log-arguments))
   (magit-log-setup-buffer (list (or (magit-get-current-branch) "HEAD"))
                           args files))
@@ -830,7 +832,7 @@ restrict the log to the lines that the region touches."
   (interactive (list (or (magit-file-relative-name)
                          (user-error "Il buffer non è associato a un file"))
                      (or (funcall magit-log-trace-definition-function)
-                         (user-error "No function at point found"))
+                         (user-error "Nessuna funzione sotto il cursore"))
                      (or magit-buffer-revision
                          (magit-get-current-branch)
                          "HEAD")))
@@ -873,12 +875,12 @@ directly on BRANCH, then show approximately
 This command requires git-when-merged, which is available from
 https://github.com/mhagger/git-when-merged."
   (interactive
-    (append (let ((commit (magit-read-branch-or-commit "Log merge of commit")))
+    (append (let ((commit (magit-read-branch-or-commit "Unione del commit")))
               (list commit
-                    (magit-read-other-branch "Merged into" commit)))
+                    (magit-read-other-branch "Integrato in" commit)))
             (magit-log-arguments)))
   (unless (magit-git-executable-find "git-when-merged")
-    (user-error "This command requires git-when-merged (%s)"
+    (user-error "Questo comando richiede git-when-merged (%s)"
                 "https://github.com/mhagger/git-when-merged"))
   (let (exit m)
     (with-temp-buffer
@@ -907,14 +909,14 @@ https://github.com/mhagger/git-when-merged."
             (magit-log-setup-buffer (list (concat from ".." to))
                                     (cons "--first-parent" args)
                                     files nil commit))
-        (user-error "Could not find when %s was merged into %s: %s"
+        (user-error "Impossibile stabilire quando %s è stato integrato in %s. %s"
                     commit branch m)))))
 
 ;;;###autoload
 (defun magit-delete-shelved-branch (branch)
   "Delete the shelved BRANCH.
 Delete a ref created by `magit-branch-shelve'."
-  (interactive (list (magit-read-shelved-branch "Delete shelved branch")))
+  (interactive (list (magit-read-shelved-branch "Elimina ramo accantonato")))
   (magit-run-git "update-ref" "-d" (concat "refs/shelved/" branch)))
 
 ;;;; Limit Commands
@@ -969,7 +971,7 @@ is displayed in the current frame."
      (with-selected-window win
        (with-current-buffer buf
          (magit-mode-bury-buffer (> (abs arg) 1)))))
-    ((user-error "No revision buffer in this frame"))))
+    ((user-error "Nessuna revisione in questa finestra"))))
 
 ;;;###autoload
 (defun magit-log-move-to-parent (&optional n)
@@ -987,7 +989,7 @@ is displayed in the current frame."
              (substitute-command-keys
               (concat "Parent " parent-hash " not found.  Try typing "
                       "\\[magit-log-double-commit-limit] first"))))
-        (user-error "Parent %s does not exist" parent-rev)))))
+        (user-error "Il commit genitore %s non esiste" parent-rev)))))
 
 (defun magit-log-move-to-revision (commit)
   "Read a commit and move to it in current log buffer.
@@ -1000,7 +1002,7 @@ If invoked outside any log buffer, then display the log buffer
 of the current repository first; creating it if necessary."
   (interactive
     (list (magit-completing-read
-           "In log, jump to"
+           "Nella cronologia, vai a"
            (magit-list-refnames nil t)
            nil 'any nil 'magit-revision-history
            (or (and$ (magit-commit-at-point)
@@ -1013,7 +1015,7 @@ of the current repository first; creating it if necessary."
                    (pop-to-buffer-same-window $)))
             ((apply #'magit-log-all-branches (magit-log-arguments))))
     (unless (magit-log-goto-commit-section (magit-rev-abbrev commit))
-      (user-error "%s isn't visible in the current log buffer" commit))))
+      (user-error "%s non è visibile nella cronologia corrente" commit))))
 
 ;;;; Shortlog Commands
 
@@ -1118,7 +1120,7 @@ this command and its counterpart can be repeated using \
         (when (cl-intersection (ensure-list (get-text-property pos 'face))
                                magit-reference-movement-faces)
           (throw 'found (goto-char pos))))
-      (message "No more references"))))
+      (message "Nessun altro riferimento"))))
 
 ;;; Log Mode
 
@@ -1221,10 +1223,10 @@ Usa \\[magit-reset] per spostare `HEAD' sul commit sotto il cursore.
         ((cond ((not (member "--graph" args)) t)
                ((not magit-log-color-graph-limit) nil)
                ((not limit)
-                (message "Dropping --color because -n isn't set (see %s)"
+                (message "Colori disattivati perché manca -n (vedi %s)"
                          'magit-log-color-graph-limit))
                ((> limit magit-log-color-graph-limit)
-                (message "Dropping --color because -n is larger than %s"
+                (message "Colori disattivati perché -n supera %s"
                          'magit-log-color-graph-limit)))
          (setq args (remove "--color" args))
          (setq magit-log--color-graph nil))
@@ -1246,7 +1248,14 @@ Usa \\[magit-reset] per spostare `HEAD' sul commit sotto il cursore.
 (defun magit-log-header-line-sentence (revs args files)
   "Return string containing all arguments."
   (concat "Commit in "
-          (string-join revs " ")
+          (mapconcat (lambda (rev)
+                       (pcase rev
+                         ("--branches" "rami locali")
+                         ("--remotes" "rami remoti")
+                         ("--all" "tutti i riferimenti")
+                         ("--reflog" "registro dei riferimenti")
+                         (_ rev)))
+                     revs ", ")
           (and (member "--reverse" args)
                " in ordine inverso")
           (and files (concat " che toccano "
@@ -1434,7 +1443,7 @@ Do not add this to a hook variable."
           (magit-insert-section (longer)
             (insert-text-button
              (substitute-command-keys
-              (format "Type \\<%s>\\[%s] to show more history"
+              (format "Mostra altri commit  \\<%s>\\[%s]"
                       'magit-log-mode-map
                       'magit-log-double-commit-limit))
              'action (lambda (_button)
@@ -1719,7 +1728,7 @@ The shortstat style is experimental and rather slow."
   (pcase-let ((`(,_ ,style ,width ,details ,details-width)
                (or magit--right-margin-config
                    (symbol-value (magit--right-margin-option))
-                   (error "No margin format specified for %s" major-mode))))
+                   (error "Nessun formato di margine per %s" major-mode))))
     (magit-make-margin-overlay
      (concat (and details
                   (concat (magit--propertize-face
@@ -1941,8 +1950,8 @@ Type \\[magit-cherry-pick] to apply the commit at point.
 (defun magit-cherry (head upstream)
   "Show commits in a branch that are not merged in the upstream branch."
   (interactive
-    (let  ((head (magit-read-branch "Cherry head")))
-      (list head (magit-read-other-branch "Cherry upstream" head
+    (let  ((head (magit-read-branch "Ramo da confrontare")))
+      (list head (magit-read-other-branch "Ramo di riferimento" head
                                           (magit-get-upstream-branch head)))))
   (require 'magit)
   (magit-cherry-setup-buffer head upstream))
@@ -1952,13 +1961,13 @@ Type \\[magit-cherry-pick] to apply the commit at point.
   (let ((branch   (magit-branch-set-face magit-buffer-refname))
         (upstream (magit-branch-set-face magit-buffer-cherry-upstream)))
     (magit-insert-head-branch-header branch)
-    (magit-insert-upstream-branch-header branch upstream "Upstream: ")
+    (magit-insert-upstream-branch-header branch upstream "Riferimento: ")
     (insert ?\n)))
 
 (defun magit-insert-cherry-commits ()
   "Insert commit sections into a `magit-cherry-mode' buffer."
   (magit-insert-section (cherries)
-    (magit-insert-heading t "Cherry commits")
+    (magit-insert-heading t "Commit esclusivi")
     (magit-git-wash (apply-partially #'magit-log-wash-log 'cherry)
       "cherry" "-v" "--abbrev"
       magit-buffer-cherry-upstream

@@ -1,4 +1,5 @@
 ;;; indent-bars.el --- Highlight indentation with bars -*- lexical-binding: t; -*-
+;; GDev 2026-12-15 (jdtsmith/indent-bars@9e5d39d2e059) Limita le opzioni locali al buffer e aggiorna le finestre interessate.
 ;; GDev 2026-11-19: API e dichiarazioni aggiornate; compatibilità con Emacs 30.1 e compilazione senza avvisi obsoleti.
 ;; Copyright (C) 2023-2026  Free Software Foundation, Inc.
 
@@ -92,12 +93,18 @@ open/close paren characters.")
 (defvar indent-bars-depth-update-delay)
 (defvar indent-bars-custom-set nil)
 (defvar indent-bars--custom-set-inhibit nil)
-(defun indent-bars--custom-set (sym val)
-  "Set SYM to VAL, and reset `indent-bars' in all windows."
-  (set-default-toplevel-value sym val)
+(defun indent-bars--custom-set (sym val &optional buffer-local)
+  "Set SYM to VAL, and reset `indent-bars' in all windows, on all frames.
+If optional BUFFER-LOCAL is non-nil, affect only the current buffer and
+its windows on all frames."
+  (if buffer-local
+      (set (make-local-variable sym) val) ; Also works on Emacs 30.1.
+    (set-default-toplevel-value sym val))
   (when (and (not indent-bars--custom-set-inhibit) (boundp 'indent-bars-mode))
     (let ((indent-bars--custom-set-inhibit t)) ; prevent re-entry
-      (cl-loop for win in (window-list)
+      (cl-loop for win in (if buffer-local
+                              (get-buffer-window-list nil nil t)
+                            (window-list-1 nil nil t))
 	       if (buffer-local-value 'indent-bars-mode (window-buffer win)) do
 	       (with-selected-window win
 		 (indent-bars-reset)

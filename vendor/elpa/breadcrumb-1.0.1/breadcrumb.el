@@ -1,5 +1,9 @@
 ;;; breadcrumb.el --- project and imenu-based breadcrumb paths   -*- lexical-binding: t; -*-
+;; GDev 2026-12-15 (joaotavora/breadcrumb@7444e391c862) Indicizza i simboli Imenu ancorati a un overlay.
+;; GDev 2026-12-15 (joaotavora/breadcrumb@a0a45a387312) Dà precedenza alla regione Imenu del simbolo.
 
+;; GDev 2026-12-15. Rilegge le posizioni degli overlay anche con l’indice in cache
+;; e usa gli stessi bersagli Imenu per il salto e per il percorso.
 ;; Modificato per GDev-Emacs il 2026-11-17: indicizzazione lineare dei
 ;; percorsi Imenu senza modificare le etichette del fornitore, accesso ai
 ;; segmenti grezzi e supporto per indici con regioni e voce di aggiornamento.
@@ -170,16 +174,23 @@ index, unless FROM-END is t.  KEY is as usual in other CL land."
     (if from-end (if key (search t key) (search t nil))
       (if key (search nil key) (search nil nil)))))
 
+(defun bc--region (name)
+  "Get (BEG . END) region of Imenu node NAME, or nil.
+Prefer the `imenu-region' property, fall back to the older
+`breadcrumb-region' (github#48)."
+  (or (get-text-property 0 'imenu-region name)
+      (get-text-property 0 'breadcrumb-region name)))
+
 (defun bc--ipath-rich (index-alist pos)
   "Compute ipath for rich `imenu--index-alist' structures.
-These structures have a `breadcrumb-region' property on every
-node."
+These structures have an `imenu-region' or `breadcrumb-region'
+property on every node."
   (cl-labels
       ((search (nodes &optional ipath)
          (cl-loop
           for n in nodes
           for reg = (and (consp n) (stringp (car n))
-                         (get-text-property 0 'breadcrumb-region (car n)))
+                         (bc--region (car n)))
           when (and reg (<= (car reg) pos (cdr reg)))
           return (search (and (imenu--subalist-p n) (cdr n))
                          (cons (propertize (car n)
@@ -192,26 +203,42 @@ node."
 (defvar-local bc--ipath-plain-cache nil
   "Cons of the source Imenu index and its sorted breadcrumb positions.")
 
+(defvar-local bc--ipath-overlays nil
+  "Overlay positions to validate before reusing the plain index.")
+
+(defun bc--target-position (target)
+  "Return the current position of a live Imenu TARGET, or nil."
+  (when (overlayp target)
+    (setq target (overlay-start target)))
+  (and (number-or-marker-p target)
+       (or (not (markerp target)) (marker-position target))
+       (> target 0)
+       target))
+
 (defun bc--ipath-plain (index-alist pos)
   "Compute ipath for plain `imenu--index-alist' structures.
-These structures don't have a `breadcrumb-region' property on."
-  (unless (eq index-alist (car bc--ipath-plain-cache))
-    (let (positions)
+These structures don't have region properties on."
+  (unless (and (eq index-alist (car bc--ipath-plain-cache))
+               (cl-loop for (overlay . start) in bc--ipath-overlays
+                        always (equal (overlay-start overlay) start)))
+    (let (positions overlays)
       (cl-labels ((collect (nodes path)
                     (dolist (node nodes)
                       (when (and (consp node) (stringp (car node)))
                         (if (imenu--subalist-p node)
                             (collect (cdr node) (cons (car node) path))
-                          (let ((position (if (consp (cdr node)) (cadr node) (cdr node))))
-                            (when (and (number-or-marker-p position)
-                                       (or (not (markerp position)) (marker-position position))
-                                       (> position 0))
+                          (let* ((target (if (consp (cdr node)) (cadr node) (cdr node)))
+                                 (position (bc--target-position target)))
+                            (when (overlayp target)
+                              (push (cons target position) overlays))
+                            (when position
                               (push (cons position (cons (propertize (car node)
                                                                    'breadcrumb-siblings (cdr nodes))
                                                         path))
                                     positions))))))))
         (collect index-alist nil))
-      (setq bc--ipath-plain-cache
+      (setq bc--ipath-overlays overlays
+            bc--ipath-plain-cache
             (cons index-alist (vconcat (cl-stable-sort (nreverse positions) #'< :key #'car))))))
   (when-let* ((positions (cdr bc--ipath-plain-cache))
               (index (bc--bisect positions pos :key #'car :from-end t))
@@ -224,7 +251,7 @@ These structures don't have a `breadcrumb-region' property on."
                              (and (consp node) (stringp (car node))
                                   (not (eq node imenu--rescan-item))))
                            index-alist)))
-    (if (and first (get-text-property 0 'breadcrumb-region (car first)))
+    (if (and first (bc--region (car first)))
         (bc--ipath-rich index-alist pos)
       (bc--ipath-plain index-alist pos))))
 
@@ -268,7 +295,7 @@ Nil leaves index creation and reuse to Imenu.")
                          (if bc-imenu-index-function
                              (setq bc--owned-index (ignore-errors (funcall bc-imenu-index-function)))
                            (ignore-errors (imenu--make-index-alist t))))
-                       (setq bc--ipath-plain-cache nil)
+                       (setq bc--ipath-plain-cache nil bc--ipath-overlays nil)
                        (when visible (force-mode-line-update))))))))))
     (if bc-imenu-index-function bc--owned-index imenu--index-alist)))
 
@@ -435,14 +462,16 @@ The PATH of each directory ends with a slash."
         ((fmt (strs)
            (mapconcat #'identity strs " > "))
          (dfs (nodes &optional ipath)
-           (cl-loop
-            for n in nodes
-            for newpath = (cons (car n) ipath)
-            for pos = (or (car (get-text-property 0 'breadcrumb-region (car n)))
-                          (and (number-or-marker-p (cdr n)) (cdr n)))
-            when pos do (push (cons (fmt (reverse newpath)) pos)
-                              cands)
-            do (dfs (cdr n) newpath))))
+           (dolist (n nodes)
+             (when (and (consp n) (stringp (car n)))
+               (let* ((newpath (cons (car n) ipath))
+                      (branch (imenu--subalist-p n))
+                      (pos (or (car (bc--region (car n)))
+                               (unless branch
+                                 (bc--target-position
+                                  (if (consp (cdr n)) (cadr n) (cdr n)))))))
+                 (when pos (push (cons (fmt (reverse newpath)) pos) cands))
+                 (when branch (dfs (cdr n) newpath)))))))
       (imenu--make-index-alist)
       (dfs imenu--index-alist)
       (unless cands (user-error "Sorry, no breadcrumb items to jump to"))

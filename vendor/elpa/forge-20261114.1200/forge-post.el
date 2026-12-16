@@ -1,5 +1,8 @@
 ;;; forge-post.el --- Post support  -*- lexical-binding:t -*-
 
+;; GDev-Emacs, 2026-12-15. Ricarica il tema noto dopo una risposta priva di numero.
+;; https://github.com/magit/forge/commit/ff7cc2d089209fbaafa67adf0d6de3131243e21f
+
 ;; Copyright (C) 2018-2026 Jonas Bernoulli
 ;; Modificato per Hit (2026-11-15): interfaccia di Forge in italiano.
 
@@ -290,6 +293,8 @@ Insert the value of `branch.BRANCH.description' of the source BRANCH."
           (if (buffer-live-p prevbuf) prevbuf (current-buffer))
         (let-alist value
           (cond-let
+            (topic
+             (forge--pull-topic repo topic))
             ((and full-pull (not (oref repo selective-p)))
              (forge--pull repo))
             ([number .number]

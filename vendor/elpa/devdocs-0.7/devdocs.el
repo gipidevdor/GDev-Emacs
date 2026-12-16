@@ -1,4 +1,5 @@
 ;;; devdocs.el --- Emacs viewer for DevDocs -*- lexical-binding: t -*-
+;; GDev 2026-12-15 (astoff/devdocs.el@fca4dbdcafc0) Accetta più raccolte di documentazione nella personalizzazione.
 
 ;; Modificato per GDev-Emacs il 2026-11-15: testi dell’interfaccia in italiano.
 
@@ -58,7 +59,7 @@ This variable is normally set by the `devdocs-lookup' command,
 but you may also wish to set it via a hook or as file or
 directory-local variable."
   :local t
-  :type '(list string))
+  :type '(repeat string))
 
 (defcustom devdocs-data-dir (expand-file-name "devdocs" user-emacs-directory)
   "Directory to save documentation files."

@@ -60,14 +60,17 @@ versionarla a parte e conservarla tra un aggiornamento e l'altro.
        :config default)
 ```
 
-Trovi l'elenco dei moduli nel [modello di configurazione](../templates/init.el).
-I linguaggi distribuiti si attivano anche all'apertura di un file che ne
+Trovi i moduli attivi per impostazione predefinita nel [modello di configurazione](../templates/init.el).
+I linguaggi con attivazione automatica si caricano anche all'apertura di un file che ne
 richiede la modalità: per esempio un `.swift` riceve colorazione e comandi
 senza aggiungere `swift` a `init.el`. Documenti dello stesso linguaggio e
 compilazioni in corso condividono l'attivazione. Alla chiusura dell'ultimo
 documento o termine dell'ultima operazione GDev ritira le capacità temporanee;
 le librerie rimangono nella cache di Emacs per le aperture successive.
 Un linguaggio dichiarato nel blocco `gdev!` resta una scelta permanente.
+La scelta **Disattiva** in **Preferenze › Personali › Moduli del profilo…** esclude
+anche l’attivazione automatica al prossimo avvio. Emacs mantiene le proprie
+modalità di base. **Segui init.el** ripristina il comportamento ordinario.
 Le associazioni personali tra file e modalità hanno la precedenza.
 
 Dopo aver modificato `init.el` o `packages.el`, esegui `gdev sync` e premi
@@ -87,6 +90,9 @@ privata attiva.
 `GDEV_STATE_DIR` cambia la cartella di stato. Puoi usarne una separata
 per eseguire prove in un'istanza isolata. `GDEV_TOOLS_DIR` cambia la cartella
 dei programmi di supporto installati dal programma d'installazione.
+Se `GDEV_STATE_DIR`, `GDEV_USER_DIR` o `GDEV_TOOLS_DIR` sono vuote, GDev
+usa le rispettive cartelle XDG. Se anche le variabili XDG sono vuote,
+usa le cartelle predefinite nella home e lascia intatta la cartella di lavoro.
 
 ## Stato e impostazioni in SQLite
 
@@ -219,8 +225,28 @@ con **Emacs** e **GDev-Emacs.app**, scegli esplicitamente
 `gdev --profile laboratorio install --global-launchers`. I precedenti ingressi
 Emacs restano recuperabili nel backup indicato dall'installazione.
 
-Una configurazione personale già esistente può mantenere permanenti i moduli
-desiderati copiandone le voci da [templates/init.el](../templates/init.el).
+Il modello completo comprende 69 moduli. Rust resta escluso, salvo una scelta
+esplicita in `init.el` o **Attiva con opzioni** nelle preferenze del profilo.
+Aprire un file o una cartella con
+`Cargo.toml` non lo attiva. In un progetto misto il pannello e i comandi
+usano lo stesso linguaggio disponibile.
+
+Per aggiungere al profilo i moduli di [templates/init.el](../templates/init.el)
+che mancano, esegui `gdev attiva-moduli`, poi `gdev sync` e riavvia Emacs.
+Il comando mantiene l’ordine dei moduli personali e le opzioni esistenti.
+Le aggiunte seguono l’ordine del modello. Aggiunge anche
+i moduli omessi in `init.el`, salvo quelli disattivati esplicitamente in
+**Preferenze › Personali › Moduli del profilo…**. Da lì puoi scegliere **Segui init.el**
+per annullare una singola aggiunta. `gdev info` e `M-x gdev-module-load-report`
+mostrano in fondo le preferenze di modulo che prevalgono su `init.el` al
+prossimo avvio. Se la sezione è assente, vale solo la selezione del file.
+Per un profilo nominato usa
+`gdev --profile NOME attiva-moduli` e `gdev --profile NOME sync`.
+
+Con `C-h d t` apri i tempi di caricamento in ordine decrescente. Scegli
+il nome di un modulo con Invio o con un clic per aprire la guida.
+`C-h d m` mostra anche i moduli inattivi. La guida indica lo stato nella
+sessione corrente, compresa l’attivazione su richiesta e l’eventuale errore.
 
 Per conservare e verificare un ambiente già installato usa il
 [profilo della catena di strumenti](toolchain-lock.md). Il bootstrap
@@ -273,7 +299,9 @@ GDev usa fino a quattro processi per la compilazione nativa e per le
 grammatiche indipendenti. Imposta `GDEV_JOBS=1` per eseguire queste operazioni
 una alla volta.
 
-`gdev help` elenca i comandi e le opzioni. I pacchetti, la cronologia e
+`gdev help`, `gdev --help` e `gdev -h` elencano i comandi e le opzioni.
+`gdev-mcp --help` mostra come scegliere il socket dell'editor.
+I pacchetti, la cronologia e
 le sessioni salvate risiedono in `~/.local/state/gdev-emacs`.
 
 Per usare GitHub da HitHub, apri **HitHub › Account › Accedi a GitHub**. Le istruzioni per salvare le

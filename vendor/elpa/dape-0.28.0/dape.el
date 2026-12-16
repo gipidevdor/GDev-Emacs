@@ -1,5 +1,8 @@
 ;;; dape.el --- Debug Adapter Protocol for Emacs -*- lexical-binding: t -*-
 
+;; GDev-Emacs, 2026-12-15. Preserva il fuoco durante gli aggiornamenti del disassemblato.
+;; https://github.com/svaante/dape/commit/1951daef650f61b29019428a83ecd84315c5ba97
+
 ;; Modificato per GDev-Emacs il 2026-11-15: interfaccia in italiano, filtri
 ;; delle eccezioni per sessione, verifica del codice di uscita della build
 ;; e controlli del margine disponibili prima di caricare il client.
@@ -3491,10 +3494,15 @@ If DISPLAY-P is non-nil, display buffer."
              'dape--disassemble-instruction instruction)))
           (setq-local revert-buffer-function
                       (lambda (&rest _) (dape-disassemble address)))
-          (when (or display-p (marker-position dape--disassemble-overlay-arrow))
-            (select-window (dape--display-buffer (current-buffer))))
           (goto-char (or (marker-position dape--disassemble-overlay-arrow)
                          (point-min)))
+          (when-let* (((or display-p
+                           (marker-position dape--disassemble-overlay-arrow)))
+                      (window (dape--display-buffer (current-buffer))))
+            (set-window-point window (point))
+            ;; steal focus on explicit display, not on revert
+            (when display-p
+              (select-window window)))
           (when (marker-position dape--disassemble-overlay-arrow)
             (run-hooks 'dape-display-source-hook)))))))
 
@@ -4582,7 +4590,7 @@ See `dape-request' for expected CB signature."
   (dape-info-stack--mode)
   "View disassemble of stack frame at current line."
   (if-let* ((address (plist-get dape--frame :instructionPointerReference)))
-      (dape-disassemble address)
+      (dape-disassemble address t)
     (user-error "No address for frame")))
 
 (dape--buffer-map dape-info-stack-mode-line-map dape-info-stack-select

@@ -648,9 +648,9 @@ All commits that are reachable from `HEAD' but not from the
 selected branch TARGET are being rebased."
   (interactive (list (magit-read-other-branch-or-commit "Rebase onto")
                      (magit-rebase-arguments)))
-  (message "Rebasing...")
+  (message "Riallineamento in corso…")
   (magit-git-rebase target args)
-  (message "Rebasing...done"))
+  (message "Riallineamento completato"))
 
 ;;;###autoload
 (defun magit-rebase-subset (newbase start args)
@@ -663,9 +663,9 @@ START has to be selected from a list of recent commits."
                      nil
                      (magit-rebase-arguments)))
   (cond (start
-         (message "Rebasing...")
+         (message "Riallineamento in corso…")
          (magit-run-git-sequencer "rebase" "--onto" newbase start args)
-         (message "Rebasing...done"))
+         (message "Riallineamento completato"))
         ((magit-log-select
            `(lambda (commit)
               (magit-rebase-subset ,newbase (concat commit "^") (list ,@args)))
@@ -903,7 +903,7 @@ If no such sequence is in progress, do nothing."
     (when (or picking (magit-revert-in-progress-p))
       (let ((dir (magit-gitdir)))
         (magit-insert-section (sequence)
-          (magit-insert-heading (if picking "Cherry Picking" "Reverting"))
+          (magit-insert-heading (if picking "Applicazione di commit scelti" "Annullamento di commit"))
           (when-let ((lines (cdr (magit-file-lines
                                   (expand-file-name "sequencer/todo" dir)))))
             (dolist (line (nreverse lines))
@@ -926,7 +926,7 @@ If no such sequence is in progress, do nothing."
 If no such sequence is in progress, do nothing."
   (when (magit-am-in-progress-p)
     (magit-insert-section (rebase-sequence)
-      (magit-insert-heading "Applying patches")
+      (magit-insert-heading "Applicazione delle patch")
       (let* ((patches (nreverse (magit-rebase-patches)))
              (dir (expand-file-name "rebase-apply" (magit-gitdir)))
              (i (string-to-number
@@ -985,7 +985,7 @@ If no such sequence is in progress, do nothing."
                      (magit-rev-name onto "refs/heads/*") onto))
            (name (or (magit-rev-name name "refs/heads/*") name)))
       (magit-insert-section (rebase-sequence)
-        (magit-insert-heading (format "Rebasing %s onto %s" name onto))
+        (magit-insert-heading (format "Riallineamento di %s su %s" name onto))
         (if mergep
             (magit-rebase-insert-merge-sequence onto)
           (magit-rebase-insert-apply-sequence onto))

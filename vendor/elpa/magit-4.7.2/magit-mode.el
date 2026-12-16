@@ -1128,9 +1128,9 @@ The arguments are for internal use."
     (let ((magit--refreshing-buffer-p t)
           (magit--refresh-start-time (current-time))
           (magit--refresh-cache (or magit--refresh-cache (list (cons 0 0))))
-          (action (if created "Creating" "Refreshing")))
+          (action (if created "Creazione" "Aggiornamento")))
       (when magit-refresh-verbose
-        (message "%s buffer `%s'..." action (buffer-name)))
+        (message "%s di «%s»…" action (buffer-name)))
       (cond
         (created
          (funcall refresh)
@@ -1157,7 +1157,7 @@ The arguments are for internal use."
       (set-buffer-modified-p nil)
       (push (current-buffer) magit-section--refreshed-buffers)
       (when magit-refresh-verbose
-        (message "%s buffer `%s'...done (%.3fs)" action (buffer-name)
+        (message "%s di «%s» in %.3f s" action (buffer-name)
                  (float-time (time-since magit--refresh-start-time)))))))
 
 (defun magit--refresh-buffer-function ()
@@ -1256,7 +1256,7 @@ The arguments are for internal use."
   (cond ((catch 'in-progress
            (mapatoms (##and (get % elp-timer-info-property)
                             (throw 'in-progress t))))
-         (message "Stop profiling and display results...")
+         (message "Fine della profilazione e visualizzazione dei risultati…")
          (elp-results)
          (elp-restore-all))
         (t
@@ -1627,15 +1627,15 @@ Enabling this helps figuring out which sections are bottlenecks.
 The additional output can be found in the *Messages* buffer."
   (interactive)
   (setq magit-refresh-verbose (not magit-refresh-verbose))
-  (message "%s verbose refreshing"
-           (if magit-refresh-verbose "Enabled" "Disabled")))
+  (message "Aggiornamento dettagliato %s"
+           (if magit-refresh-verbose "attivato" "disattivato")))
 
 (defun magit-run-hook-with-benchmark (hook)
   (cond
     ((not hook))
     (magit-refresh-verbose
-     (message "Running %s..." hook)
-     (message "Running %s...done (%.3fs)" hook
+     (message "Esecuzione di %s…" hook)
+     (message "Esecuzione di %s in %.3f s" hook
               (benchmark-elapse
                 (run-hook-wrapped
                  hook

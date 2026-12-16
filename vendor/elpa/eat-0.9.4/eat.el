@@ -1,4 +1,5 @@
 ;;; eat.el --- Emulate A Terminal, in a region, in a buffer and in Eshell -*- lexical-binding: t; -*-
+;; GDev 2026-12-15. Incolla in modalità riga (Akib Azmain Turja, 2708a00ecbf0).
 
 ;; Copyright (C) 2022, 2023 Akib Azmain Turja.
 
@@ -5816,6 +5817,8 @@ EVENT is the mouse event."
     map)
   "Keymap for Eat char mode.")
 
+(declare-function xterm-paste "term/xterm" (event))
+
 (defvar eat-line-mode-map
   (let ((map (make-sparse-keymap)))
     (define-key map [?\C-c ?\C-e] #'eat-emacs-mode)
@@ -5835,6 +5838,7 @@ EVENT is the mouse event."
                 #'eat-line-previous-matching-input-from-input)
     (define-key map [?\C-c ?\M-s]
                 #'eat-line-next-matching-input-from-input)
+    (define-key map [xterm-paste] #'xterm-paste)
     map)
   "Keymap for Eat line mode.")
 

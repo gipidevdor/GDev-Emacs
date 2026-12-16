@@ -155,6 +155,29 @@
         (dolist (buffer (list document activity tool side-buffer))
           (when (buffer-live-p buffer) (kill-buffer buffer)))))))
 
+(ert-deftest gdev-test-command-sidebar-minibuffer-does-not-open-nested-search ()
+  "Durante una domanda la richiesta di Comandi attende il ritorno all'editor."
+  (gdev-test--with-layout
+    (let ((editor (gdev-layout-editor)) (calls 0) side)
+      (unwind-protect
+          (cl-letf (((symbol-function 'gdev-layout--commands-space) (lambda (_) '(277 . 32)))
+                    ((symbol-function 'gdev-command-sidebar-find) (lambda () (cl-incf calls))))
+            (dolist (command '(gdev-command-sidebar-toggle gdev-command-sidebar-focus))
+              (gdev-workspace-state-set 'gdev-layout-commands-visibility 'hidden)
+              (cl-letf (((symbol-function 'active-minibuffer-window) #'minibuffer-window))
+                (call-interactively command)
+                (should (zerop calls))
+                (should-not (gdev-layout-command-sidebar-window))
+                (should (eq (gdev-workspace-state-get 'gdev-layout-commands-visibility) 'shown)))
+              (let ((noninteractive nil))
+                (gdev-layout--sync-commands (selected-frame)))
+              (let ((window (gdev-layout-command-sidebar-window)))
+                (should (window-live-p window))
+                (should (eq (selected-window) editor))
+                (setq side (window-buffer window))
+                (delete-window window))))
+        (when (buffer-live-p side) (kill-buffer side))))))
+
 (ert-deftest gdev-test-command-sidebar-menu-opens-search-when-the-pane-cannot-fit ()
   "Il menu ha un esito utilizzabile anche quando il riquadro non entra."
   (gdev-test--with-layout
@@ -551,5 +574,89 @@
                     (should-not (gethash row gdev-command-sidebar--positions)))))
             (dolist (buffer (list document side-buffer))
               (when (buffer-live-p buffer) (kill-buffer buffer)))))))))
+
+(ert-deftest gdev-test-command-sidebar-starts-on-wide-dashboard-and-respects-hide ()
+  "Il primo cruscotto usa Comandi quando c'è spazio e conserva la chiusura."
+  (unless (fboundp 'gdev-dashboard-mode)
+    (load (gdev-module-file :ui 'dashboard ".el") nil t t))
+  (let ((window-setup-hook nil))
+    (gdev-test--with-layout
+      (let ((editor (gdev-layout-editor)) (columns 66) side)
+        (unwind-protect
+            (with-temp-buffer
+              (set-window-buffer editor (current-buffer))
+              (gdev-dashboard-mode)
+              (cl-letf (((symbol-function 'gdev-layout--commands-space)
+                         (lambda (_) (cons columns 0))))
+                (let ((noninteractive nil))
+                  (run-hooks 'window-setup-hook)
+                  (should-not (gdev-layout-command-sidebar-window))
+                  (setq columns 277)
+                  (run-hooks 'window-setup-hook)
+                  (should (window-live-p (gdev-layout-command-sidebar-window)))
+                  (setq side (window-buffer (gdev-layout-command-sidebar-window)))
+                  (should (eq (selected-window) editor))
+                  (gdev-command-sidebar-toggle)
+                  (run-hooks 'window-setup-hook)
+                  (should-not (gdev-layout-command-sidebar-window))
+                  (should (eq (gdev-workspace-state-get 'gdev-layout-commands-visibility)
+                              'hidden)))))
+          (when (buffer-live-p side) (kill-buffer side)))))))
+
+(ert-deftest gdev-test-command-sidebar-warning-does-not-split-the-editor ()
+  "Dopo un avviso il cruscotto mantiene un solo gruppo editor."
+  (skip-unless (fboundp 'display-buffer--maybe-at-bottom))
+  (gdev-test--with-layout
+    (let ((editor (gdev-layout-editor))
+          (warning (generate-new-buffer "*Avviso del pannello*")) side)
+      (unwind-protect
+          (cl-letf (((symbol-function 'gdev-layout--commands-space) (lambda (_) '(277 . 0))))
+            (setq side (window-buffer (gdev-command-sidebar--show)))
+            (display-buffer warning '(display-buffer--maybe-at-bottom (category . warning)))
+            (gdev-layout--reconcile)
+            (should-not (gdev-layout-split-p))
+            (should (eq (selected-window) editor))
+            (should (eq (window-buffer (gdev-layout-panel-window)) warning))
+            (should (eq (window-buffer (gdev-layout-command-sidebar-window)) side)))
+        (when (buffer-live-p side) (kill-buffer side))
+        (kill-buffer warning)))))
+
+(ert-deftest gdev-test-context-shortcuts-respect-availability-and-recheck-selection ()
+  "Il clic destro e la ricerca della vista rispettano la disponibilità anche dopo la scelta."
+  (let ((available nil) (calls 0)
+        (gdev-code-map (make-sparse-keymap)))
+    (cl-letf (((symbol-function 'gdev-test-context-conditional)
+               (lambda () (interactive) (cl-incf calls))))
+      (unwind-protect
+          (save-window-excursion
+            (with-temp-buffer
+              (switch-to-buffer (current-buffer))
+              (emacs-lisp-mode)
+              (use-local-map (make-sparse-keymap))
+              (keymap-local-set "a" #'gdev-test-context-conditional)
+              (keymap-local-set "b" #'ignore)
+              (gdev-bind gdev-code-map "a" "azione" #'gdev-test-context-conditional
+                         "b" "sempre" #'ignore)
+              (put 'gdev-test-context-conditional 'gdev-menu-available (lambda () available))
+              (cl-labels ((code () (lookup-key (gdev-test--context-menu (point)) [gdev-code]))
+                          (choose (enabled)
+                            (cl-letf (((symbol-function 'completing-read)
+                                       (lambda (_ choices &rest _)
+                                         (let ((item (rassq 'gdev-test-context-conditional choices)))
+                                           (should (eq (and item t) enabled))
+                                           (setq available nil)
+                                           (car (or item (rassq 'ignore choices)))))))
+                              (gdev-context-mode-actions))))
+                (should (commandp (lookup-key (code) [ignore])))
+                (should-not (lookup-key (code) [gdev-test-context-conditional]))
+                (choose nil)
+                (setq available t)
+                (let ((action (lookup-key (code) [gdev-test-context-conditional])))
+                  (should (commandp action))
+                  (call-interactively action)
+                  (should-error (choose t) :type 'user-error)
+                  (should-error (call-interactively action) :type 'user-error)
+                  (should (= calls 1))))))
+        (put 'gdev-test-context-conditional 'gdev-menu-available nil)))))
 
 ;;; gdev-command-sidebar-test.el ends here

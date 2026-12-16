@@ -454,6 +454,7 @@ DIGEST riusa l'impronta già calcolata nella stessa lettura, mai fra letture."
           (setenv "GDEV_PROCEDURE_RESULT" result)
           (setq process (make-process
                          :name "gdev-procedure-tests" :buffer output :noquery t :sentinel #'ignore
+                         :connection-type 'pipe
                          :command (list (expand-file-name invocation-name invocation-directory) "--batch" "-Q"
                                         "-l" (expand-file-name "early-init.el" distribution)
                                         "-l" (expand-file-name "test/gdev-procedure-worker.el" distribution))))
@@ -491,6 +492,7 @@ DIGEST riusa l'impronta già calcolata nella stessa lettura, mai fra letture."
             (setenv "GDEV_STATE_DIR" (expand-file-name "state" temporary))
             (setenv "GDEV_USER_DIR" (expand-file-name "user" temporary))
             (setq process (make-process :name "gdev-procedure-python" :buffer output :noquery t :sentinel #'ignore
+                                        :connection-type 'pipe
                                         :command (append (list program test) (append args nil))))
             (while (process-live-p process)
               (when (and gdev-procedures--cancel-function (funcall gdev-procedures--cancel-function)) (signal 'quit nil))

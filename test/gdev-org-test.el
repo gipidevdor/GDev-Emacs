@@ -14,6 +14,41 @@
 (require 'cl-lib)
 (require 'button)
 
+(ert-deftest gdev-test-org-outline-path-includes-preamble-and-heading ()
+  "Il percorso resta leggibile anche prima della prima intestazione."
+  (require 'org)
+  (with-temp-buffer
+    (insert "#+TITLE: Appunti\nPremessa\n* Prossimi passi\n")
+    (org-mode)
+    (setq-local buffer-file-name (expand-file-name "note.org" temporary-file-directory))
+    (goto-char (point-min))
+    (forward-line)
+    (let ((start (point)))
+      (should (equal "Appunti" (org-display-outline-path 'title t "/" t)))
+      (should (= (point) start)))
+    (forward-line)
+    (should (equal "Appunti/Prossimi passi" (org-display-outline-path 'title t "/" t)))
+    (should (equal "note.org > Prossimi passi" (org-display-outline-path t t " > " t)))))
+
+(ert-deftest gdev-test-org-gc-lock-keeps-only-active-sessions ()
+  "La cache distingue le sessioni scadute dalle altre, inclusa quella corrente."
+  (require 'org-persist)
+  (let* ((directory (make-temp-file "gdev-org-lock-" t))
+         (file (expand-file-name org-persist-gc-lock-file directory))
+         (live (time-subtract nil 120))
+         (stale (time-subtract nil 3600)))
+    (unwind-protect
+        (cl-progv '(org-persist-directory org-persist--wrote-to-disk org-persist-gc-lock-expiry)
+            (list directory t 60)
+          (org-persist--write-elisp-file
+           file (list (cons live (time-subtract nil 10)) (cons stale (time-subtract nil 600))))
+          (org-persist--refresh-gc-lock)
+          (let ((sessions (org-persist--read-elisp-file file)))
+            (should (assoc live sessions))
+            (should (assoc before-init-time sessions))
+            (should-not (assoc stale sessions))))
+      (delete-directory directory t))))
+
 (ert-deftest gdev-test-org-agenda-renders-in-italian-from-the-local-fork ()
   "Selettore, settimana ed elenco attività usano il fork e le etichette italiane."
   (require 'package)

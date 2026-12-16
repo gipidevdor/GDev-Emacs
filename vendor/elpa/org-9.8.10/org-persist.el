@@ -1,4 +1,5 @@
 ;;; org-persist.el --- Persist cached data across Emacs sessions         -*- lexical-binding: t; -*-
+;; GDev 2026-12-15, dchenbecker (f7d225282283). Scadenza dei blocchi di sessione della cache.
 ;; GDev 2026-11-19: Dichiarazioni delle dipendenze opzionali e gestione coerente della cache.
 
 ;; Copyright (C) 2021-2026 Free Software Foundation, Inc.
@@ -1274,9 +1275,9 @@ Remove expired sessions timestamps."
       (setf (alist-get before-init-time alist nil nil #'equal)
             (current-time))
       (dolist (record alist)
-        (when (< (- (float-time (cdr record)) (float-time (current-time)))
-                 org-persist-gc-lock-expiry)
-          (push record new-alist)))
+        (let ((age (float-time (time-subtract nil (cdr record)))))
+          (when (< age org-persist-gc-lock-expiry)
+            (push record new-alist))))
       (ignore-errors (org-persist--write-elisp-file file new-alist)))))
 
 (defun org-persist--gc-orphan-p ()

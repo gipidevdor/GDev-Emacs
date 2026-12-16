@@ -1,5 +1,8 @@
 ;;; swift-mode.el --- Major-mode for Apple's Swift programming language -*- lexical-binding: t -*-
 
+;; GDev-Emacs, 2026-12-15. Limita il calcolo della funzione corrente al buffer Swift.
+;; https://github.com/swift-emacs/swift-mode/commit/05dd504ab047853e278ae05fcf16ccff70a838b7
+
 ;; Copyright (C) 2014-2021 taku0, Chris Barrett, Bozhidar Batsov,
 ;;                         Arthur Evstifeev
 
@@ -240,11 +243,7 @@ Signal `scan-error' if it hits opening parentheses."
 
   (delete-overlay swift-mode:anchor-overlay)
 
-  (add-hook 'which-func-functions
-            (lambda ()
-              (when (equal (with-current-buffer (current-buffer) major-mode)
-                           'swift-mode)
-                (swift-mode:current-defun-name))))
+  (add-hook 'which-func-functions #'swift-mode:current-defun-name nil t)
   (setq-local add-log-current-defun-function #'swift-mode:current-defun-name)
 
   (swift-mode:setup-swift-testing))

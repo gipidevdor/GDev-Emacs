@@ -171,7 +171,7 @@ With a prefix argument, always display the global list."
   (interactive)
   (if-let ((id (tabulated-list-get-id)))
       (magit-status-setup-buffer (expand-file-name id))
-    (user-error "There is no repository at point")))
+    (user-error "Nessun repository alla posizione corrente")))
 
 (defun magit-repolist-mark ()
   "Mark a repository and move to the next line."
@@ -189,12 +189,12 @@ With a prefix argument, always display the global list."
   (interactive (list (magit-repolist--get-repos ?*)))
   (run-hooks 'magit-credential-hook)
   (magit-repolist--mapc (##magit-run-git "remote" "update")
-                        repos "Fetching in %s..."))
+                        repos "Scaricamento in %s…"))
 
 (defun magit-repolist-find-file-other-frame (repos file)
   "Find a file in all marked or listed repositories."
   (interactive (list (magit-repolist--get-repos ?*)
-                     (read-string "Find file in repositories: ")))
+                     (read-string "Cerca file nei repository: ")))
   (magit-repolist--mapc (##find-file-other-frame file) repos))
 
 (defun magit-repolist--ensure-padding ()
@@ -211,9 +211,9 @@ marked with that character.  If no repositories are marked
 then ask whether to act on all repositories instead."
   (or (magit-repolist--marked-repos char)
       (if (magit-confirm 'repolist-all
-            "Nothing selected.  Act on ALL displayed repositories")
+            "Nessuna selezione. Procedere su TUTTI i repository visualizzati")
           'all
-        (user-error "Abort"))))
+        (user-error "Operazione annullata"))))
 
 (defun magit-repolist--marked-repos (&optional char)
   "Return marked repositories.
@@ -256,9 +256,9 @@ If it contains \"%s\" then the directory is substituted for that."
         (if msg
             (let ((msg (concat (format "(%s/%s) " (incf i) len)
                                (format msg default-directory))))
-              (message msg)
+              (message "%s" msg)
               (funcall fn)
-              (message (concat msg "done")))
+              (message "%s completato" msg))
           (funcall fn))))))
 
 ;;;; Mode
@@ -286,8 +286,7 @@ If it contains \"%s\" then the directory is substituted for that."
 
 (defun magit-repolist-setup (columns &optional force-global)
   (unless magit-repository-directories
-    (user-error "You need to customize `magit-repository-directories' %s"
-                "before you can list repositories"))
+    (user-error "Per elencare i repository configura «magit-repository-directories»"))
   (let ((dir (and (not force-global)
                   (buffer-local-boundp 'magit-repository-directories
                                        (current-buffer))
@@ -299,8 +298,8 @@ If it contains \"%s\" then the directory is substituted for that."
          (if dir
              (let ((magit-uniquify-buffer-names nil))
                (funcall magit-generate-buffer-name-function
-                        'magit-repo-list-mode))
-           "*Magit Repositories*"))
+                        'magit-repolist-mode))
+           (magit--view-title 'magit-repolist-mode)))
       (setq default-directory (or dir (expand-file-name "~")))
       (magit-repolist-mode)
       (setq-local magit-repolist-columns columns)
@@ -310,12 +309,22 @@ If it contains \"%s\" then the directory is substituted for that."
       (magit-repolist-refresh)
       (switch-to-buffer (current-buffer)))))
 
+(defun magit-repolist--column-title (title)
+  "Traduci le intestazioni standard, mantenendo le chiavi salvate."
+  (pcase title
+    ("Name" "Nome")
+    ("Version" "Versione")
+    ("Path" "Percorso")
+    ("Branch" "Ramo")
+    (_ title)))
+
 (defun magit-repolist-setup-1 ()
   (unless tabulated-list-sort-key
     (setq tabulated-list-sort-key
           (pcase-let ((`(,column . ,flip) magit-repolist-sort-key))
-            (cons (or (car (assoc column magit-repolist-columns))
-                      (caar magit-repolist-columns))
+            (cons (magit-repolist--column-title
+                   (or (car (assoc column magit-repolist-columns))
+                       (caar magit-repolist-columns)))
                   flip))))
   (setq tabulated-list-format
         (vconcat (seq-map-indexed
@@ -323,7 +332,7 @@ If it contains \"%s\" then the directory is substituted for that."
                     (pcase-let* ((`(,title ,width ,_fn ,props) column)
                                  (sort-set (assoc :sort props))
                                  (sort-fn (cadr sort-set)))
-                      (nconc (list title width
+                      (nconc (list (magit-repolist--column-title title) width
                                    (cond ((eq sort-fn '<)
                                           (magit-repolist-make-sorter
                                            sort-fn #'string-to-number idx))
@@ -343,10 +352,10 @@ If it contains \"%s\" then the directory is substituted for that."
                  (mapcar (##cons (file-name-nondirectory (directory-file-name %))
                                  %)
                          (magit-list-repos)))))
-  (message "Listing repositories...")
+  (message "Aggiornamento dell’elenco dei repository…")
   (tabulated-list-init-header)
   (tabulated-list-print t)
-  (message "Listing repositories...done"))
+  (message "Elenco dei repository aggiornato"))
 
 (defun magit-repolist--format-entry (entry)
   (pcase-let ((`(,id . ,default-directory) entry))
@@ -431,7 +440,7 @@ Usually this is just its basename."
         (if (member branch magit-main-branch-names)
             (magit--propertize-face branch 'shadow)
           branch))
-    (magit--propertize-face "(unpopulated)" 'warning)))
+    (magit--propertize-face "(non inizializzato)" 'warning)))
 
 (defun magit-repolist-column-upstream (_)
   "Insert the upstream branch of the current branch."
@@ -518,7 +527,7 @@ instead."
                        magit-repository-directories
                        (magit-repos-alist))))
       (let ((reply (magit-completing-read
-                    "Git repository" repos nil 'any nil nil
+                    "Repository Git" repos nil 'any nil nil
                     (and-let* ((_(derived-mode-p 'dired-mode))
                                (path (and (fboundp 'dired-get-filename)
                                           (dired-get-filename nil t)))
@@ -531,9 +540,9 @@ instead."
          (or (cdr (assoc reply repos))
              (if (file-directory-p reply)
                  (expand-file-name reply)
-               (user-error "Not a repository or a directory: %s" reply)))))
+               (user-error "«%s» non è un repository o una cartella" reply)))))
     (file-name-as-directory
-     (read-directory-name "Git repository: "
+     (read-directory-name "Repository Git: "
                           (or (magit-toplevel) default-directory)))))
 
 (defun magit-list-repos ()

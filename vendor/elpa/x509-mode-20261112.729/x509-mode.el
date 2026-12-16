@@ -8,6 +8,9 @@
 ;; Package-Version: 20261112.729
 ;; Package-Revision: 22d01c15a4be
 ;; Package-Requires: ((emacs "25.1") (compat "29.1"))
+;; GDev 2026-12-15. Correzioni di Fredrik Axelsson fino a fb3133130ba4
+;; per PKCS#12, comandi, navigazione PEM, identificatori e viste ASN.1.
+;; GDev elimina anche il buffer parziale se la lettura PKCS#12 fallisce.
 ;; Modificato per GDev-Emacs il 2026-11-20: i dati di compilazione si
 ;; risolvono nella libreria X509 anche durante il require da un altro file.
 
@@ -486,6 +489,16 @@ Skip blank lines and comment lines.  Return list."
   (set-buffer-modified-p nil)
   (kill-buffer))
 
+(defvar x509-mode-map
+  (let ((map (make-sparse-keymap)))
+    (keymap-set map "q" #'x509-mode-kill-buffer)
+    (keymap-set map "t" #'x509-toggle-mode)
+    (keymap-set map "e" #'x509-edit-params)
+    (keymap-set map "n" #'x509-dwim-next)
+    (keymap-set map "p" #'x509-dwim-prev)
+    map)
+  "Keymap for `x509-mode'.")
+
 ;;;###autoload
 (define-derived-mode x509-mode fundamental-mode "x509"
   "Major mode for displaying OpenSSL output.
@@ -495,11 +508,6 @@ Skip blank lines and comment lines.  Return list."
   :group
   'x509
   (set (make-local-variable 'font-lock-defaults) '(x509-font-lock-keywords t))
-  (keymap-set x509-mode-map "q" #'x509-mode-kill-buffer)
-  (keymap-set x509-mode-map "t" #'x509-toggle-mode)
-  (keymap-set x509-mode-map "e" #'x509-edit-params)
-  (keymap-set x509-mode-map "n" #'x509-dwim-next)
-  (keymap-set x509-mode-map "p" #'x509-dwim-prev)
   (x509--mark-browse-http-links)
   (x509--mark-browse-oid))
 
@@ -565,6 +573,18 @@ Ex \"CERTIFICATE\" or \"DH PARAMETERS\""
             (goto-char (car region))
             (if (re-search-forward "-----BEGIN \\(.*?\\)-----" (cdr region) t)
                 (match-string-no-properties 1)))))))
+
+(defun x509--first-pem-region ()
+  "Return the first recognized PEM region in the accessible buffer."
+  (save-excursion
+    (save-match-data
+      (goto-char (point-min))
+      (let (region)
+        (while (and (not region) (search-forward "-----BEGIN " nil t))
+          (goto-char (match-beginning 0))
+          (setq region (x509--pem-region))
+          (forward-char 1))
+        region))))
 
 (defun x509--pem-clean-diff ()
   "Remove '+' and '-' from beginning of lines.
@@ -660,6 +680,11 @@ Make it persist during major mode change."
 
 (x509-defvar-local-persistent
  x509--src-buffer "Original buffer where x509 view command was run.")
+
+(x509-defvar-local-persistent
+ x509--src-pem-region-start
+ "Marker (position) at the start of the PEM block.
+Used for navigating to the previous and next PEM block.")
 
 (x509-defvar-local-persistent
  x509--shadow-buffer "Input buffer used for OpenSSL command.")
@@ -772,20 +797,28 @@ Return argument string."
 
 (defun x509--add-inform-spec (arguments encoding)
   "Add or modify \"-inform ENCODING\" in ARGUMENTS."
-  ;; pkeyparam is an exception. It only accepts PEM coding and doesn't support
-  ;; an -inform parameter.
-  (if (string-match-p "pkeyparam" arguments)
-      arguments
-    (if (string-match "-inform \\(PEM\\|DER\\)" arguments)
-        (replace-match encoding nil nil arguments 1)
-      ;; Put the -inform PEM after the first argument (the command). It's
-      ;; usually not meaningful to change it when editing the argument.
-      (let ((args (split-string arguments)))
-        (string-trim
-         (format "%s -inform %s %s"
-                 (or (car args) "")
-                 encoding
-                 (mapconcat #'identity (cdr args) " ")))))))
+  (let ((args (split-string-and-unquote arguments)))
+    ;; pkeyparam only accepts PEM and does not support -inform.
+    (if (equal (car args) "pkeyparam")
+        arguments
+      (let ((inform (member "-inform" (cdr args))))
+        (if inform
+            (setcdr inform (cons encoding (cddr inform)))
+          (setq args
+                (append
+                 (and args (list (car args)))
+                 (list "-inform" encoding)
+                 (cdr args)))))
+      ;; Quote only arguments that needs it to keep the command line clean
+      ;; looking.
+      (mapconcat (lambda (arg)
+                   ;; is empty or contains ", \ or whitespace -> quote
+                   (if (or (equal arg "")
+                           (string-match-p (rx (or space "\\" "\"")) arg))
+                       (prin1-to-string arg)
+                     arg))
+                 args
+                 " "))))
 
 (defun x509--generic-view (default history mode &optional input-buf output-buf)
   "Prepare an input buffer for data to be processed.
@@ -801,6 +834,12 @@ non-'nil', use that instead of creating a new one.
 
 Switch to resulting buffer and return it."
   (let* ((src-buffer (current-buffer))
+         (pem-region
+          (unless input-buf
+            (x509--pem-region)))
+         (pem-region-start
+          (when pem-region
+            (copy-marker (car pem-region) t)))
          (in-buf (or input-buf (x509--generate-input-buffer)))
          (encoding (x509--buffer-encoding in-buf))
          (initial (x509--add-inform-spec default encoding))
@@ -812,7 +851,9 @@ Switch to resulting buffer and return it."
     (unless (bound-and-true-p x509--src-buffer)
       ;; Remember the original source buffer unless already set.
       ;; Which is can be if toggling between modes.
-      (setq x509--src-buffer src-buffer))
+      (setq
+       x509--src-buffer src-buffer
+       x509--src-pem-region-start pem-region-start))
     ;; Remember what arguments where used.
     (if (eq mode 'x509-mode)
         (setq x509--x509-mode-shadow-arguments args)
@@ -1059,18 +1100,23 @@ switching between asn1 and object view, next, previous and so on.  The
 problem is that it the pkcs12 command requires a password and that is
 produces intermediate output, not the certificates and key themselves."
   (interactive (list (read-passwd "p12 password: ")))
-  (let ((pem-buffer
-         (generate-new-buffer
-          (generate-new-buffer-name (format "*x-%s*" (buffer-name))))))
-    (call-process-region nil nil x509-openssl-cmd
-                         nil
-                         pem-buffer
-                         nil
-                         "pkcs12"
-                         "-noenc"
-                         "-passin"
-                         (format "pass:%s" password))
-    (clear-string password)
+  (let ((pem-buffer (generate-new-buffer (format "*x-%s*" (buffer-name))))
+        completed)
+    (unwind-protect
+        ;; Set password in a temporary environment variable and name that
+        ;; variable in -passin env:
+        ;; Password in environment is arguably slightly better than in argv.
+        ;; But it's still exposed. Password sent in a pipe would be better but
+        ;; it's cumbersome and support on Windows is limited.
+        (let ((process-environment (copy-sequence process-environment)))
+          (setenv "X509_MODE_PKCS12_PASSWORD" password)
+          (unless (eq 0 (call-process-region nil nil x509-openssl-cmd
+                                             nil pem-buffer nil "pkcs12" "-noenc"
+                                             "-passin" "env:X509_MODE_PKCS12_PASSWORD"))
+            (user-error "OpenSSL non ha potuto leggere il file PKCS#12"))
+          (setq completed t))
+      (clear-string password)
+      (unless completed (kill-buffer pem-buffer)))
     (switch-to-buffer pem-buffer)
     (setq buffer-read-only t)
     ;; Set some local keys for convenience.
@@ -1130,15 +1176,29 @@ If no next/prev region, leave point unchanged."
             new-region)))))
 
 (defun x509--dwim-next-or-prev (direction)
-  "Look for a PEM region before of after the current one.
+  "Look for a PEM region before or after the current one.
 DIRECTION is either \\='next or \\='prev
 If found, kill current buffer, switch to src buffer and call `x509-dwim'.
 Intended to be called in a `x509-mode' or `x509-asn1-mode' buffer."
-  (if (not (bound-and-true-p x509--src-buffer))
-      (message "Not in an x509 buffer")
-    ;; Find prev region in original buffer
-    (let* ((new-region
-            (x509--pem-region-next-or-prev x509--src-buffer direction))
+  (cond
+   ((not (bound-and-true-p x509--src-buffer))
+    (message "Not in an x509 buffer")
+    nil)
+   ((not (buffer-live-p x509--src-buffer))
+    (message "The source buffer is gone")
+    nil)
+   (t
+    (let* ((src-buffer x509--src-buffer)
+           (start
+            (and x509--src-pem-region-start
+                 (marker-position x509--src-pem-region-start)))
+           (new-region
+            (with-current-buffer src-buffer
+              (save-excursion
+                (when (and start (<= (point-min) start (point-max)))
+                  (goto-char start)
+                  (when (looking-at-p "-----BEGIN ")
+                    (x509--pem-region-next-or-prev src-buffer direction))))))
            (name
             (if (eq direction 'next)
                 "next"
@@ -1147,8 +1207,7 @@ Intended to be called in a `x509-mode' or `x509-asn1-mode' buffer."
           (progn
             (message "No %s" name)
             nil)
-        (let ((src-buffer x509--src-buffer)
-              (current-mode major-mode))
+        (let ((current-mode major-mode))
           (x509-mode-kill-buffer)
           (with-current-buffer src-buffer
             (goto-char (car new-region))
@@ -1160,7 +1219,7 @@ Intended to be called in a `x509-mode' or `x509-asn1-mode' buffer."
                  'x509--viewasn1-history 'x509-asn1-mode)
               ;; Else determine type and do x509-mode. Only consider PEM
               ;; regions.
-              (x509--do-dwim t))))))))
+              (x509--do-dwim t)))))))))
 
 ;; ---------------------------------------------------------------------------
 ;;;###autoload
@@ -1252,9 +1311,25 @@ Return the output buffer or nil"
 ;; ---------------------------------------------------------------------------
 ;;;###autoload
 (defun x509-dwim ()
-  "Guess the type of object and call the corresponding view-function."
+  "Guess the type of object and call the corresponding view-function.
+Use the recognized PEM block at point, or the first recognized PEM block
+if point is outside one.  When there is no such block, probe the buffer
+with OpenSSL."
   (interactive)
-  (x509--do-dwim nil))
+  (let ((region
+         (unless (x509--pem-region)
+           (x509--first-pem-region))))
+    (if region
+        (let ((source (current-buffer))
+              (source-point (point)))
+          (unwind-protect
+              (progn
+                (goto-char (car region))
+                (x509--do-dwim t))
+            (when (buffer-live-p source)
+              (with-current-buffer source
+                (goto-char source-point)))))
+      (x509--do-dwim nil))))
 
 ;; ---------------------------------------------------------------------------
 ;;;###autoload
@@ -1300,9 +1375,14 @@ Return view buffer on success."
         (progn
           (switch-to-buffer swoop-buffer)
           (x509-mode)
-          ;; Un-bind keys that doesn't work in s swoop buffer.
-          (dolist (key '("t" "e" "n" "p"))
-            (define-key x509-mode-map (kbd key) nil))
+          ;; The swoop-buffer has no single input file so most commands does
+          ;; not work. Create a local key map with those commands removed. We
+          ;; must not modify the mode key map since that is used in "normal"
+          ;; x509 mode buffers.
+          (let ((map (copy-keymap (current-local-map))))
+            (dolist (key '("t" "e" "n" "p"))
+              (keymap-set map key nil))
+            (use-local-map map))
           (goto-char (point-min))
           (set-buffer-modified-p nil)
           (setq buffer-read-only t)
@@ -1458,7 +1538,7 @@ again."
     (x509--asn1-create-binary-src-buffer src-buffer bin-buffer)
     (save-excursion
       (save-match-data
-        (while (re-search-forward "prim: OBJECT *?:" nil t)
+        (while (re-search-forward "prim: +OBJECT *:" nil t)
           ;; Don't add OID if already there, i.e. when openssl doesn't know
           ;; the OID and prints its dotted decimal representation.
           (unless (looking-at x509--oid-regexp)
@@ -1535,27 +1615,14 @@ Return updated argument string."
 (defun x509--asn1-offset-strparse (command)
   "Add -offset N or -strparse N to command line and redisplay.
 COMMAND must be either \"-offset\" or \"-strparse\".
-When \"-offset\", N i set to current offset + offset on line + header length.
-When \"-strparse\", N i set to current offset + offset on line.
-
-Mileage may vary if mixing calls to strparse and offset. We try
-to get it right but it can get confusing."
-  (let* ((line-offset (x509--asn1-get-offset))
-         (header-len (x509--asn1-get-header-len))
-         (strparsep (string= command "-strparse"))
-         (add-header
-          (if strparsep
-              0
-            header-len))
-         (top (car x509--x509-asn1-mode-offset-stack))
-         (current-offset
-          (if top
-              (+ (nth 1 top)
-                 (if strparsep
-                     (nth 2 top)
-                   0))
-            0))
-         (new-offset (+ current-offset line-offset add-header))
+For \"-offset\", use the absolute offset of the selected item's value.
+For \"-strparse\", use the absolute offset of the selected item's header."
+  (let* ((header-len (x509--asn1-get-header-len))
+         (item-offset (x509--asn1-get-absolute-offset))
+         (new-offset
+          (if (string= command "-strparse")
+              item-offset
+            (+ item-offset header-len)))
          (new-args
           (x509--asn1-update-command-line-start-arg
            (or x509--x509-asn1-mode-shadow-arguments
@@ -1694,7 +1761,7 @@ Used to display hexl buffer in `x509-asn1-mode'."
   "Check if POINT is visible in a window in BUFFER."
   (cl-find-if
    (lambda (w)
-     (and (>= point (window-start w)) (<= point (window-end w))))
+     (and (>= point (window-start w)) (<= point (window-end w t))))
    (get-buffer-window-list buffer)))
 
 (defun x509--scroll-window (buffer point)

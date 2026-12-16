@@ -51,6 +51,7 @@ Senza questo elenco un file privato rotto lascia solo un avviso su stderr.")
   "Coppia (CATEGORY MODULE) del modulo in attivazione.")
 
 (defvar gdev-auto-modules--entries nil)
+(declare-function gdev-auto-modules-select "gdev-auto-modules" (settings))
 
 (defun gdev-modules--add-private-load-path ()
   "Aggiungi le librerie dei moduli personali attivi dopo quelle distribuite."
@@ -174,16 +175,34 @@ Durante l'avvio le dichiarazioni successive sono consultabili."
   (gdev-auto-modules-initialize)
   (when buffer-file-name (normal-mode)))
 
+(defun gdev-modules--template ()
+  "Leggi le dichiarazioni distribuite senza toccare la selezione del profilo."
+  (let ((gdev-modules nil) (load-path (copy-sequence load-path)))
+    (load (gdev-config-file "templates/init.el") nil t t)
+    gdev-modules))
+
 (defun gdev-modules-missing-from-template ()
   "Elenca i moduli del modello assenti dalla configurazione corrente."
-  (let ((active gdev-modules)
-        (gdev-modules nil)
-        (load-path (copy-sequence load-path)))
-    (load (gdev-config-file "templates/init.el") nil t t)
-    (cl-remove-if (lambda (entry)
-                    (cl-find (cl-subseq entry 0 2) active :test #'equal
-                             :key (lambda (module) (cl-subseq module 0 2))))
-                  gdev-modules)))
+  (cl-remove-if (lambda (entry)
+                  (gdev-module--configured-declaration (car entry) (cadr entry)))
+                (gdev-modules--template)))
+
+(defun gdev-modules--merge-extras (extra)
+  "Inserisci EXTRA in ordine di modello, rispettando l'ordine del file privato.
+Le preferenze SQLite sono lette in ordine alfabetico, che caricherebbe
+la configurazione dei comandi prima di gran parte dei moduli."
+  (let ((order (make-hash-table :test #'equal)) result)
+    (cl-loop for entry in (gdev-modules--template) for index from 0
+             unless (eq (car entry) :config) do (puthash (take 2 entry) index order))
+    (cl-labels ((rank (entry)
+                  (if (eq (car entry) :config) most-positive-fixnum
+                    (gethash (take 2 entry) order (hash-table-count order)))))
+      (setq extra (sort extra :key #'rank))
+      (dolist (entry gdev-modules)
+        (while (and extra (< (rank (car extra)) (rank entry)))
+          (push (pop extra) result))
+        (push entry result))
+      (append (nreverse result) extra))))
 
 ;;;; File privati
 
@@ -290,6 +309,7 @@ ricerca in una lista; l'installazione avviene solo se il pacchetto manca."
   "Leggi il blocco gdev! e applica le scelte del profilo anche dalla CLI."
   (gdev-modules--load-private "init" source-only)
   (let ((overrides (gdev-state-db-entries "moduli" "")))
+    (gdev-auto-modules-select overrides)
     (when overrides
       (let (extra)
         (pcase-dolist (`(,key . ,choice) overrides)
@@ -300,12 +320,40 @@ ricerca in una lista; l'installazione avviene solo se il pacchetto manca."
                   ((and (eq (car-safe choice) 'attivo) (memq category gdev-module-categories)
                         (file-regular-p (gdev-module-file category module ".el")))
                    (push (append (list category module) (cdr choice)) extra)))))
-        ;; I nuovi moduli precedono il modulo finale che configura i comandi.
         (when extra
-          (let ((position (or (cl-position :config gdev-modules :key #'car) (length gdev-modules))))
-            (setq gdev-modules (append (seq-take gdev-modules position)
-                                       (nreverse extra) (nthcdr position gdev-modules)))))
+          (setq gdev-modules (gdev-modules--merge-extras (nreverse extra))))
         (gdev-modules--add-private-load-path)))))
+
+(defun gdev-modules-profile-summary ()
+  "Mostra le preferenze che al prossimo avvio prevalgono su `init.el'."
+  (when-let* ((settings (gdev-state-db-entries "moduli" "")))
+    (concat "Preferenze dei moduli al prossimo avvio (precedenza su init.el)\n"
+            (mapconcat
+             (pcase-lambda (`(,name . ,choice))
+               (format "  %s  %s" name
+                       (if (eq choice 'disattivato) "disattivato"
+                         (mapconcat #'symbol-name choice " "))))
+             settings "\n"))))
+
+(defun gdev-modules-enable-defaults ()
+  "Aggiungi i moduli del modello mancanti, rispettando le scelte del profilo.
+Salva le aggiunte insieme per il prossimo avvio e restituisci i loro nomi."
+  (interactive)
+  (let ((missing (gdev-modules-missing-from-template))
+        added)
+    (when missing
+      (gdev-state-db-with (db t)
+        (let* ((scope (gdev-state-db--scope db "moduli" "" t))
+               (settings (gdev-state-db--entries db scope)))
+          (pcase-dolist (`(,category ,module . ,flags) missing)
+            (let ((name (format "%s/%s" category module)))
+              ;; Anche una disattivazione esplicita prevale sul modello.
+              (unless (assoc name settings)
+                (gdev-state-db--put db scope name (cons 'attivo flags))
+                (push name added)))))))
+    (when (called-interactively-p 'interactive)
+      (message "%d moduli aggiunti. Esegui gdev sync e riavvia Emacs." (length added)))
+    (nreverse added)))
 
 (defun gdev-modules-edit-selection ()
   "Configura un modulo del profilo per il prossimo avvio."
@@ -358,15 +406,22 @@ ricerca in una lista; l'installazione avviene solo se il pacchetto manca."
 (declare-function lm-summary "lisp-mnt" (&optional file))
 (declare-function lm-commentary "lisp-mnt" (&optional file))
 
+(defun gdev-module--status-label (category module)
+  "Descrivi lo stato effettivo di MODULE in CATEGORY nella sessione."
+  (pcase (gdev-module-status category module)
+    ('failed "Caricamento fallito")
+    ('loading "In caricamento")
+    ('active (if (gdev-module--configured-declaration category module)
+                 "Attivo" "Attivo su richiesta"))
+    ('declared "Dichiarato")
+    (_ "Inattivo")))
+
 (defun gdev-describe-module (category module)
   "Mostra la guida di MODULE in CATEGORY e un collegamento al sorgente."
   (interactive
    (let* ((candidates (mapcar (lambda (entry)
-                                (cons (format "%s %s%s" (car entry) (cdr entry)
-                                              (pcase (gdev-module-status (car entry) (cdr entry))
-                                                ('failed "  (caricamento fallito)")
-                                                ('nil "  (disattivato)")
-                                                (_ "")))
+                                (cons (format "%s %s  ·  %s" (car entry) (cdr entry)
+                                              (gdev-module--status-label (car entry) (cdr entry)))
                                       entry))
                               (gdev-modules-available)))
           (completion-extra-properties
@@ -392,7 +447,10 @@ ricerca in una lista; l'installazione avviene solo se il pacchetto manca."
                                (concat id ": ") (or (car documentation) id))
                               'face 'bold)
                   "\n\n"
-                  (or (cdr documentation) "Guida del modulo non disponibile.")
+                  id "  ·  " (gdev-module--status-label category module) "\n"
+                  (if-let* ((failure (gdev-module--failure category module)))
+                    (concat (error-message-string (nth 2 failure)) "\n") "")
+                  "\n" (or (cdr documentation) "Guida del modulo non disponibile.")
                   "\n\n")
           (insert-text-button "Apri il sorgente del modulo"
                               'follow-link t
@@ -407,9 +465,18 @@ ricerca in una lista; l'installazione avviene solo se il pacchetto manca."
       (erase-buffer)
       (insert (format "Emacs pronto in %s. %d moduli dichiarati, %d con errori.\n\n"
                       (emacs-init-time "%.3fs") (length gdev-modules) (length gdev-failed-modules)))
-      (pcase-dolist (`((,category ,module) . ,seconds) (reverse gdev-module-load-times))
-        (insert (format "%8.1f ms  %s %s%s\n" (* 1000 seconds) category module
-                        (if (gdev-module--failure category module) "  (caricamento fallito)" "")))))
+      ;; Le attivazioni a richiesta possono arrivare dopo l'ordinamento iniziale.
+      (pcase-dolist (`((,category ,module) . ,seconds)
+                     (sort (copy-sequence gdev-module-load-times)
+                           (lambda (a b) (> (cdr a) (cdr b)))))
+        (insert (format "%8.1f ms  " (* 1000 seconds)))
+        (insert-text-button (format "%s %s" category module)
+                            'follow-link t 'help-echo "Apri la guida del modulo"
+                            'action (lambda (_) (gdev-describe-module category module)))
+        (insert "  ·  " (gdev-module--status-label category module) "\n"))
+      (when-let* ((summary (gdev-modules-profile-summary)))
+        (insert "\n" summary "\n"))
+      (goto-char (point-min)))
     (special-mode)
     (pop-to-buffer (current-buffer))))
 

@@ -67,6 +67,13 @@ The list can contain either command symbols or regular expressions."
 
 (defun corfu-auto--complete-deferred (&optional tick)
   "Initiate auto completion if TICK did not change."
+  ;; A process filter may run the timer with an unrelated current buffer.
+  ;; The tick still verifies the selected window, document, change and point.
+  (with-current-buffer (if tick (window-buffer (selected-window)) (current-buffer))
+    (corfu-auto--complete-in-buffer tick)))
+
+(defun corfu-auto--complete-in-buffer (tick)
+  "Query completion in the current buffer if it still matches TICK."
   (corfu--protect
    (lambda ()
      (when (and (not completion-in-region-mode)

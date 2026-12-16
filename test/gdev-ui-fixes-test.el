@@ -49,6 +49,29 @@
              (lambda (&rest _) (ert-fail "Le finestre di un frame figlio non si toccano"))))
     (gdev-layout--update-close-buttons (selected-frame))))
 
+(ert-deftest gdev-test-ui-contract-close-button-for-the-current-tab ()
+  "La × comune resta visibile quando soltanto le schede inattive hanno la propria."
+  (require 'tab-line)
+  (save-window-excursion
+    (with-temp-buffer
+      (let* ((window (selected-window))
+             (original (window-parameter window 'header-line-format))
+             (tab-line-close-button-show 'non-selected))
+        (set-window-buffer window (current-buffer))
+        (gdev-layout-mark-document)
+        (tab-line-mode 1)
+        (unwind-protect
+            (progn
+              (let ((label (tab-line-tab-name-format-default (current-buffer) (list (current-buffer)))))
+                (should-not (text-property-any 0 (length label) 'keymap tab-line-tab-close-map label)))
+              (gdev-layout--update-close-buttons (selected-frame))
+              (should (eq (car-safe (window-parameter window 'header-line-format))
+                          gdev-layout--close-button))
+              (setq tab-line-close-button-show 'selected)
+              (gdev-layout--update-close-buttons (selected-frame))
+              (should (equal (window-parameter window 'header-line-format) original)))
+          (set-window-parameter window 'header-line-format original))))))
+
 (ert-deftest gdev-test-outline-keeps-following-after-a-mode-change ()
   "La Struttura continua a seguire il documento dopo `kill-all-local-variables'."
   (require 'gdev-outline)

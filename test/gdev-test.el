@@ -354,13 +354,16 @@ installerebbero pacchetti dentro il repository."
                         entries)))))
 
 (ert-deftest gdev-test-template-matches-disk ()
-  "templates/init.el attiva tutti e soli i moduli su disco, config per ultimo."
-  (let ((gdev-modules nil))
-    (load (gdev-config-file "templates/init.el") nil t t)
-    (let ((enabled (mapcar (lambda (entry) (cons (car entry) (cadr entry))) gdev-modules)))
-      (should (equal (car (last enabled)) '(:config . default)))
-      (should (equal (sort (mapcar #'prin1-to-string enabled) #'string<)
-                     (sort (mapcar #'prin1-to-string (gdev-modules-available)) #'string<))))))
+  "Il modello attiva tutti i moduli distribuiti salvo Rust, con config per ultimo."
+  (let* ((gdev-user-directory (gdev-config-file "templates/"))
+         (optional '((:lang . rust)))
+         (available (gdev-modules-available))
+         (enabled (mapcar (lambda (entry) (cons (car entry) (cadr entry)))
+                          (gdev-modules--template))))
+    (should (equal (car (last enabled)) '(:config . default)))
+    (should-not (cl-intersection optional enabled :test #'equal))
+    (should (equal (sort (mapcar #'prin1-to-string (append enabled optional)) #'string<)
+                   (sort (mapcar #'prin1-to-string available) #'string<)))))
 
 (ert-deftest gdev-test-private-modules-appear-and-load-from-config ()
   "Un modulo personale appare nell'aiuto e usa la cartella del profilo."
@@ -5019,6 +5022,9 @@ installerebbero pacchetti dentro il repository."
 (load (gdev-config-file "test/gdev-architecture-test.el") nil t t)
 (load (gdev-config-file "test/gdev-pcre2el-test.el") nil t t)
 (load (gdev-config-file "test/gdev-forks-test.el") nil t t)
+(load (gdev-config-file "test/gdev-upstream-editor-test.el") nil t t)
+(load (gdev-config-file "test/gdev-upstream-tools-test.el") nil t t)
+(load (gdev-config-file "test/gdev-upstream-ui-test.el") nil t t)
 
 (load (gdev-config-file "test/gdev-self-assurance-test.el") nil t t)
 (load (gdev-config-file "test/gdev-project-test.el") nil t t)

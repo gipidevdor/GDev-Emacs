@@ -102,8 +102,8 @@
 DOCUMENTED-GLOBALS elenca i tasti globali già mostrati nella guida."
   (require 'gdev-language-modes)
   (insert "\n### Comandi disponibili secondo il documento\n\n"
-          "Quando il linguaggio offre queste operazioni e non ha un proprio prefisso "
-          "`C-c l`, il documento riceve le scorciatoie corrispondenti.\n\n"
+          "Per le operazioni disponibili GDev assegna i tasti liberi del prefisso "
+          "`C-c l`. Le scorciatoie personali e quelle della modalità hanno la precedenza.\n\n"
           "| Scorciatoia | Azione | Comando Emacs |\n| --- | --- | --- |\n")
   (pcase-dolist (`(,key ,label ,command ,_) gdev-language--common-commands)
     (insert (format "| %s | %s | %s |\n" (gdev-key-guide--code (concat "C-c l " key))

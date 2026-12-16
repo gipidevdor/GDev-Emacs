@@ -1,4 +1,6 @@
 ;;; vertico.el --- VERTical Interactive COmpletion -*- lexical-binding: t -*-
+;; GDev 2026-12-15, minad/vertico 6976caba3c83799e54d3e2647f6dee79f18869b2.
+;; Misura e ridimensiona il minibuffer attivo anche se il fuoco è altrove.
 
 ;; Copyright (C) 2021-2026 Free Software Foundation, Inc.
 ;; Modificato da GDev il 15 novembre 2026 per assemblare le proposte multilinea in un passaggio.
@@ -580,15 +582,16 @@ the stack trace is shown in the *Messages* buffer."
   (setq-local truncate-lines (< (point) (* 0.8 (vertico--window-width)))
               resize-mini-windows 'grow-only
               max-mini-window-height 1.0)
-  (unless truncate-lines (set-window-hscroll nil 0))
-  (unless (frame-root-window-p (active-minibuffer-window))
-    (unless vertico-resize (setq height (max height vertico-count)))
-    (let ((dp (- (max (cdr (window-text-pixel-size))
-                      (* (default-line-height) (1+ height)))
-                 (window-pixel-height))))
-      (when (or (and (> dp 0) (/= height 0))
-                (and (< dp 0) (eq vertico-resize t)))
-        (window-resize nil dp nil nil 'pixelwise)))))
+  (let ((win (active-minibuffer-window)))
+    (unless truncate-lines (set-window-hscroll win 0))
+    (unless (frame-root-window-p win)
+      (unless vertico-resize (setq height (max height vertico-count)))
+      (let ((dp (- (max (cdr (window-text-pixel-size win))
+                        (* (default-line-height) (1+ height)))
+                   (window-pixel-height win))))
+        (when (or (and (> dp 0) (/= height 0))
+                  (and (< dp 0) (eq vertico-resize t)))
+          (window-resize win dp nil nil 'pixelwise))))))
 
 (cl-defgeneric vertico--prepare ()
   "Ensure that the state is prepared before running the next command."

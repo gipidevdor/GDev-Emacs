@@ -13,15 +13,14 @@
 
 (require 'gdev-handlers)
 
+(use-package hcl-mode
+  :ensure t
+  :mode ("\\.hcl\\'" "\\.nomad\\'"))
+
+;; La regola specifica precede HCL anche prima di caricare il primo documento.
 (use-package terraform-mode
   :ensure t
-  :mode "\\.tf\\(?:vars\\)?\\'")
-
-(let ((rule '("\\.tftest\\.hcl\\'" . terraform-mode)))
-  (add-to-list 'auto-mode-alist rule)
-  (with-eval-after-load 'hcl-mode
-    ;; hcl-mode antepone la regola generica quando viene caricato.
-    (setq auto-mode-alist (cons rule (delete rule auto-mode-alist)))))
+  :mode ("\\.tf\\(?:vars\\)?\\'" "\\.tofu\\'" "\\.tftest\\.hcl\\'"))
 
 (defun gdev-terraform--root ()
   "Restituisci la cartella del modulo Terraform aperto."
@@ -32,12 +31,16 @@
 (defun gdev-terraform-validate ()
   "Mostra la validazione del modulo Terraform."
   (interactive)
-  (gdev-compile "terraform validate -no-color" "Terraform · Validazione" (gdev-terraform--root)))
+  (let ((root (gdev-terraform--root)))
+    (gdev-require-executable "terraform" root)
+    (gdev-compile "terraform validate -no-color" "Terraform · Validazione" root)))
 
 (defun gdev-terraform-plan ()
   "Genera e mostra il piano del modulo Terraform."
   (interactive)
-  (gdev-compile "terraform plan -no-color -input=false" "Terraform · Piano" (gdev-terraform--root)))
+  (let ((root (gdev-terraform--root)))
+    (gdev-require-executable "terraform" root)
+    (gdev-compile "terraform plan -no-color -input=false" "Terraform · Piano" root)))
 
 (declare-function gdev-format-with-program "../../editor/format/config")
 (defun gdev-terraform-format ()

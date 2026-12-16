@@ -305,6 +305,26 @@
                 (should (eql status 0))))))
       (delete-directory directory t))))
 
+(ert-deftest gdev-test-core-compile-keeps-interactive-remote-and-unrelated-transport ()
+  "Solo il comando locale non interattivo di GDev usa la pipe su macOS."
+  (let ((process-connection-type t)
+        (directory temporary-file-directory)
+        observed)
+    (with-temp-buffer
+      (cl-letf (((symbol-function 'gdev-require-project-environment) #'ignore)
+                ((symbol-function 'compilation-start)
+                 (lambda (&rest args)
+                   (apply #'gdev--compilation-inherit-environment
+                          (lambda (&rest _)
+                            (push process-connection-type observed)
+                            (current-buffer))
+                          args))))
+        (gdev-compile "true" "GDev prova locale" directory)
+        (compilation-start "true")
+        (gdev-compile "true" "GDev prova interattiva" directory t)
+        (gdev-compile "true" "GDev prova remota" "/ssh:esempio.invalid:/tmp/")
+        (should (equal (nreverse observed) (list (not gdev-macos-p) t t t)))))))
+
 (ert-deftest gdev-test-core-recompile-preserves-an-exec-path-only-override ()
   "Il percorso locale resta nel pannello e nella ripetizione della compilazione."
   (let* ((name (generate-new-buffer-name " *gdev-test-recompile-path*"))
@@ -710,7 +730,8 @@
          (invocation-directory directory)
          (invocation-name "emacs-fake")
          (process-environment (copy-sequence process-environment))
-         (gdev-native-check--timeout 0.2)
+         ;; Il primo avvio della shell può superare 200 ms sotto carico.
+         (gdev-native-check--timeout 1.5)
          (gdev-modules nil)
          temporary-state)
     (unwind-protect
@@ -720,6 +741,8 @@
           (set-file-modes executable #o700)
           (setenv "GDEV_NATIVE_TEST_PID_FILE" pid-file)
           (dolist (function '(gdev-native-check-run gdev-native-prepare-run))
+            ;; Ogni figlio deve lasciare una prova di avvio distinta.
+            (when (file-exists-p pid-file) (delete-file pid-file))
             (with-temp-buffer
               (should-error
                (funcall function

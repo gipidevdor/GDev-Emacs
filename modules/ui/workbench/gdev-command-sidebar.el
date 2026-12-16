@@ -557,7 +557,12 @@ In forma compatta basta verificare l'esistenza di un'azione oltre LIMIT."
            (mode (gdev-ui-mode-label)))
       (list (if (string-empty-p title) directory title)
             (abbreviate-file-name directory)
-            (if (equal name mode) name (format "%s · %s" name mode))))))
+            (cond ((equal name mode) name)
+                  ;; La cartella è già nel titolo. Conserva invece i dettagli
+                  ;; delle viste che indicano una revisione o un filtro.
+                  ((and (not buffer-file-name) (equal name (concat mode ": " title))) mode)
+                  ((and (not buffer-file-name) (string-prefix-p (concat mode ": ") name)) name)
+                  (t (format "%s · %s" name mode)))))))
 
 (defun gdev-command-sidebar--render (window &optional compare)
   "Aggiorna WINDOW. Con COMPARE ridisegna solo se cambia la presentazione."
@@ -696,23 +701,29 @@ In forma compatta basta verificare l'esistenza di un'azione oltre LIMIT."
       (gdev-layout--remove-side minimap))
     (gdev-command-sidebar-sync)))
 
+(defun gdev-command-sidebar--open (&optional focus)
+  "Mostra Comandi e, con FOCUS, passa al riquadro.
+Il minibuffer attivo sospende la disposizione. Al suo termine il
+Workbench applica la visibilità richiesta, senza aprire una seconda ricerca."
+  (let ((window (or (gdev-layout-command-sidebar-window)
+                    (gdev-command-sidebar--show))))
+    (unless (active-minibuffer-window)
+      (cond ((not window) (gdev-command-sidebar-find))
+            (focus (select-window window))))))
+
 (defun gdev-command-sidebar-toggle ()
   "Mostra o nascondi il riquadro Comandi dello spazio corrente."
   (interactive)
   (if-let* ((side (gdev-layout-command-sidebar-window)))
       (delete-window side)
-    (unless (gdev-command-sidebar--show)
-      (gdev-command-sidebar-find))))
+    (gdev-command-sidebar--open)))
 
 (defun gdev-command-sidebar-focus ()
   "Passa a Comandi, all'editor o alla ricerca se la finestra è stretta."
   (interactive)
   (if (window-parameter nil 'gdev-layout-commands)
       (gdev-focus-editor)
-    (if-let* ((side (or (gdev-layout-command-sidebar-window)
-                        (gdev-command-sidebar--show))))
-        (select-window side)
-      (gdev-command-sidebar-find))))
+    (gdev-command-sidebar--open t)))
 
 (defun gdev-command-sidebar-select (&optional category keep-focus)
   "Mostra CATEGORY in Comandi; con KEEP-FOCUS conserva il fuoco.

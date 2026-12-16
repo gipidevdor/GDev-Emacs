@@ -55,7 +55,8 @@
     (gdev-preferences-buffer . transient)
     (gdev-test-coverage-reports . until-close)
     (gdev-timeline-buffer . transient)
-    (gdev-workbench-operations . until-close))
+    (gdev-workbench-operations . until-close)
+    (gdev-workspaces-restored-drafts . until-close))
   "Campi GDev della scheda e regole sul loro ciclo di vita.
 `clone' ammette salvataggio e copia in uno spazio duplicato.
 `persist' ammette solo salvataggio, `transient' resta in memoria.

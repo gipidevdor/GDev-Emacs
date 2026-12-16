@@ -1,4 +1,5 @@
 ;;; dash.el --- A modern list library for Emacs  -*- lexical-binding: t -*-
+;; GDev 2026-12-15 (magnars/dash.el@d3a84021dbe4) Evita di condividere liste circolari in bytecode.
 
 ;; Copyright (C) 2012-2025 Free Software Foundation, Inc.
 
@@ -1881,7 +1882,7 @@ LISTS, it is generally recommended to use `-unzip-lists' instead."
   "Return an infinite circular copy of LIST.
 The returned list cycles through the elements of LIST and repeats
 from the beginning."
-  (declare (pure t) (side-effect-free t))
+  (declare (side-effect-free t))
   ;; Also works with sequences that aren't lists.
   (let ((newlist (append list ())))
     (nconc newlist newlist)))

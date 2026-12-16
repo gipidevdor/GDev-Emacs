@@ -8,8 +8,10 @@
 
 ;;   C-c g g  C-x g    stato del repository in Hit: prepara
 ;;                     i blocchi con s, registra le modifiche con c c.
-;;                     In alto ramo, modifiche e azioni frequenti;
-;;                     l'azione evidenziata segue lo stato dell'archivio
+;;                     Il titolo riunisce repository e ramo. I conteggi
+;;                     restano separati dalle azioni. In caso di conflitto
+;;                     Hit evidenzia Differenze. Quando i rami divergono
+;;                     e il lavoro è pronto, evidenzia Cronologia.
 ;;   C-c g d / f       tutti i comandi di Hit / i comandi su questo file
 ;;   Hit > Guida di Hit  manuale in italiano, disponibile anche in Info
 ;;   C-c g B           autori riga per riga, senza lasciare l'area
@@ -128,8 +130,10 @@
 (defun gdev-git--summary (lines)
   "Riassume LINES, l'uscita di git status --porcelain=v2 --branch.
 Restituisce una lista di proprietà con :branch, :upstream, :ahead,
-:behind, :staged, :unstaged, :untracked e :conflicts."
+:behind, :staged, :unstaged, :untracked e :conflicts. Senza risposta
+imposta :unavailable, perché --branch produce dati anche senza modifiche."
   (let ((summary (list :ahead 0 :behind 0 :staged 0 :unstaged 0 :untracked 0 :conflicts 0)))
+    (unless lines (setq summary (plist-put summary :unavailable t)))
     (dolist (line lines)
       (cond
        ((string-prefix-p "# branch.head " line)
@@ -175,12 +179,19 @@ Restituisce una lista di proprietà con :branch, :upstream, :ahead,
                     (when (> behind 0)
                       (list "pull" 'gdev-ui-action
                             (gdev-git--count behind "1 da scaricare" "%d da scaricare")))))
-        (list (list "status-success" 'gdev-ui-status-success "Albero di lavoro pulito")))))
+        (if (plist-get summary :unavailable)
+            (list (list "status-pending" 'gdev-ui-status-warning "Stato non disponibile"))
+          (list (list "status-success" 'gdev-ui-status-success "Albero di lavoro pulito"))))))
 
 (defun gdev-git--actions (summary)
   "Azioni dell'intestazione di Hit, con la principale scelta da SUMMARY."
-  (pcase-let* (((map :ahead :behind :staged) summary)
-               (primary (cond ((> staged 0) 'commit) ((> ahead 0) 'push) ((> behind 0) 'pull))))
+  (pcase-let* (((map :ahead :behind :staged :unstaged :conflicts) summary)
+               (primary (cond ((> conflicts 0) 'diff)
+                              ((> staged 0) 'commit)
+                              ((> unstaged 0) 'diff)
+                              ((and (> ahead 0) (> behind 0)) 'log)
+                              ((> ahead 0) 'push)
+                              ((> behind 0) 'pull))))
     (delq nil
           (list (list "git-commit" "●" "Registra" #'magit-commit :primary (eq primary 'commit)
                       :help "Registra le modifiche nell'indice (commit) · c")
@@ -188,8 +199,10 @@ Restituisce una lista di proprietà con :branch, :upstream, :ahead,
                       :help "Invia le registrazioni al ramo remoto · P")
                 (list "pull" "↓" "Scarica" #'magit-pull :primary (eq primary 'pull)
                       :help "Scarica e integra le modifiche remote · F")
-                (list "git-diff" "±" "Differenze" #'magit-diff :help "Differenze · d")
-                (list "git-history" "↶" "Cronologia" #'magit-log :help "Cronologia · l")
+                (list "git-diff" "±" "Differenze" #'magit-diff :primary (eq primary 'diff)
+                      :help "Differenze · d")
+                (list "git-history" "↶" "Cronologia" #'magit-log :primary (eq primary 'log)
+                      :help "Cronologia · l")
                 (list "git" "⑂" "Rami" #'magit-branch :help "Rami · b")
                 (when (fboundp 'gdev-github-overview)
                   (list "repository" "▣" "HitHub" #'gdev-github-overview
@@ -206,39 +219,76 @@ Prima della comparsa usa l'editor, dove lo stato si aprirà."
         (and (window-live-p window) (window-body-width window t)))
       (* 80 (frame-char-width))))
 
-(defun gdev-git--insert-header-text (summary width)
-  "Inserisce l'intestazione di Hit per SUMMARY disposta in WIDTH pixel."
-  (let* ((branch (plist-get summary :branch))
-         (upstream (plist-get summary :upstream))
-         (gap (gdev-ui-string-pixel-width "   "))
-         (fit (lambda (text help)
-                ;; Un nome troppo lungo si accorcia e resta intero nel suggerimento.
-                (if (<= (gdev-ui-string-pixel-width text) width) text
-                  (propertize (gdev-ui-fit-text text width #'gdev-ui-string-pixel-width)
-                              'help-echo help))))
-         (used 0))
-    (insert (funcall fit
-                     (concat (gdev-ui-icon "git" "⑂" nil 'gdev-ui-view-title) " "
-                             (propertize (file-name-nondirectory (directory-file-name default-directory))
-                                         'face 'gdev-ui-view-title
-                                         'help-echo (abbreviate-file-name default-directory)))
-                     (abbreviate-file-name default-directory))
-            "\n")
-    (dolist (badge (cons (list "git" 'gdev-ui-secondary
-                               (cond ((and branch upstream) (format "%s → %s" branch upstream))
-                                     (branch (format "%s · senza ramo remoto" branch))
-                                     (t "Testa staccata (detached HEAD)")))
-                         (gdev-git--badges summary)))
-      (let* ((text (funcall fit (apply #'gdev-ui-badge (car badge) "•" (cdr badge)) (nth 2 badge)))
+(defun gdev-git--insert-header-row (items width)
+  "Inserisci gli elementi di ITEMS entro WIDTH, tenendo intere le etichette."
+  (let ((used 0)
+        (gap (gdev-ui-string-pixel-width "   ")))
+    (dolist (item items)
+      (let* ((text (gdev-ui-fit-text item width #'gdev-ui-string-pixel-width))
              (size (gdev-ui-string-pixel-width text)))
-        (cond ((zerop used))
-              ((> (+ used gap size) width) (insert "\n") (setq used 0))
-              (t (insert "   ") (setq used (+ used gap))))
+        (unless (eq item text)
+          (put-text-property 0 (length text) 'help-echo (get-text-property 0 'help-echo item) text))
+        (unless (zerop used)
+          (if (> (+ used gap size) width)
+              (progn (insert "\n") (setq used 0))
+            (insert "   ") (setq used (+ used gap))))
         (insert text)
         (setq used (+ used size))))
-    (insert "\n\n")
-    (gdev-ui-insert-actions (gdev-git--actions summary) width)
     (insert "\n")))
+
+;; La faccia della categoria avrebbe precedenza su font-lock-face e
+;; annullerebbe il carattere di sistema alla prima colorazione di Magit.
+(define-button-type 'gdev-git-action :supertype 'gdev-ui-action 'face nil)
+
+(defun gdev-git--style-header (start end)
+  "Conserva i caratteri dei controlli tra START ed END dopo il ridisegno."
+  ;; Font Lock ricostruisce la proprietà face a ogni aggiornamento di Hit.
+  ;; Copia soltanto i tratti dell’intestazione, mai il contenuto del diff.
+  (let ((pos start) next)
+    (while (< pos end)
+      (setq next (next-single-property-change pos 'face nil end))
+      (when-let* ((face (get-text-property pos 'face)))
+        (put-text-property pos next 'font-lock-face (list face 'variable-pitch)))
+      (setq pos next)))
+  (save-excursion
+    (goto-char start)
+    (while (search-forward "\n" end t)
+      (put-text-property (1- (point)) (point) 'line-height
+                         (if (eq (char-before (1- (point))) ?\n) 0.6 1.4)))))
+
+(defun gdev-git--insert-header-text (summary width)
+  "Inserisci l'intestazione di Hit per SUMMARY disposta in WIDTH pixel."
+  (let* ((start (point))
+         ;; Misura con lo stesso carattere di sistema usato per la resa.
+         (face-remapping-alist (copy-sequence face-remapping-alist))
+         (branch (plist-get summary :branch))
+         (upstream (plist-get summary :upstream))
+         (path (abbreviate-file-name default-directory))
+         (name (file-name-nondirectory (directory-file-name default-directory)))
+         (title (gdev-ui-badge "repository" "▣" 'gdev-ui-view-title
+                               (if (string-empty-p name) path name) path))
+         (ref (cond ((plist-get summary :unavailable) nil)
+                    (branch
+                     (let ((suffix (if upstream (concat " → " upstream) " · senza ramo remoto")))
+                       (propertize (concat (gdev-ui-badge "git" "⑂" 'gdev-ui-view-heading branch)
+                                           (propertize suffix 'face 'gdev-ui-secondary))
+                                   'help-echo (concat branch suffix))))
+                    (t (gdev-ui-badge "git" "⑂" 'gdev-ui-status-warning "HEAD scollegata"
+                                      "HEAD scollegata")))))
+    (dolist (face '(gdev-ui-action gdev-ui-action-primary gdev-ui-view-heading
+                    gdev-ui-status-warning gdev-ui-status-error gdev-ui-status-success
+                    gdev-ui-secondary))
+      (face-remap-add-relative face 'variable-pitch))
+    ;; L'identità occupa una sola riga se c'è spazio. I conteggi iniziano
+    ;; insieme su una nuova riga e hanno precedenza le anomalie.
+    (gdev-git--insert-header-row (delq nil (list title ref)) width)
+    (gdev-git--insert-header-row
+     (mapcar (pcase-lambda (`(,icon ,face ,label)) (gdev-ui-badge icon "•" face label label))
+             (gdev-git--badges summary)) width)
+    (insert "\n")
+    (gdev-ui-insert-actions (gdev-git--actions summary) width 'gdev-git-action)
+    (insert "\n")
+    (gdev-git--style-header start (point))))
 
 (defun gdev-git--insert-header ()
   "Mostra in cima allo stato di Hit archivio, ramo, modifiche e azioni."
@@ -248,6 +298,26 @@ Prima della comparsa usa l'editor, dove lo stato si aprirà."
     (gdev-git--insert-header-text summary width)
     (put-text-property start (point) 'gdev-git-header t)
     (setq gdev-git--header (cons summary width))))
+
+(defun gdev-git--keep-actions (render)
+  "Ridisegna con RENDER e ritrova il comando selezionato in ciascuna finestra."
+  (let (targets)
+    (dolist (window (get-buffer-window-list nil 'nomini t))
+      (let ((pos (window-point window)))
+        (when-let* ((pos)
+                    ((<= (point-min) pos (point-max)))
+                    ((get-text-property pos 'gdev-git-header))
+                    (command (get-text-property pos 'gdev-ui-command)))
+          (push (cons window command) targets))))
+    (funcall render)
+    (when-let* ((targets)
+                (start (text-property-any (point-min) (point-max) 'gdev-git-header t))
+                (end (or (next-single-property-change start 'gdev-git-header) (point-max))))
+      (pcase-dolist (`(,window . ,command) targets)
+        (when-let* (((window-live-p window))
+                    ((eq (window-buffer window) (current-buffer)))
+                    (pos (text-property-any start end 'gdev-ui-command command)))
+          (set-window-point window pos))))))
 
 (defun gdev-git--rewrap-header (window)
   "Ridispone l'intestazione di Hit quando cambia la larghezza di WINDOW.
@@ -262,13 +332,17 @@ quindi non esegue git."
         (let ((inhibit-read-only t)
               (buffer-undo-list t)
               (section (get-text-property start 'magit-section)))
-          (save-excursion
-            ;; Il nuovo testo entra prima del vecchio: i segni delle sezioni
-            ;; che seguono restano dopo l'intestazione.
-            (goto-char start)
-            (gdev-git--insert-header-text summary current)
-            (add-text-properties start (point) (list 'gdev-git-header t 'magit-section section))
-            (delete-region (point) (+ (point) (- end start)))))
+          (let ((modified (buffer-modified-p)))
+            (unwind-protect
+                (gdev-git--keep-actions
+                 (lambda ()
+                   (save-excursion
+                     ;; Inserire prima dei segni delle sezioni ne conserva le posizioni.
+                     (goto-char start)
+                     (gdev-git--insert-header-text summary current)
+                     (add-text-properties start (point) (list 'gdev-git-header t 'magit-section section))
+                     (delete-region (point) (+ (point) (- end start))))))
+              (restore-buffer-modified-p modified))))
         (setq gdev-git--header (cons summary current))))))
 
 (defvar-local gdev-git--theme-stale nil
@@ -282,7 +356,7 @@ quindi non esegue git."
         (setq gdev-git--theme-stale nil)
         ;; Una cartella sparita non deve produrre un errore a ogni visita.
         (with-demoted-errors "Hit: %S"
-          (magit-refresh-buffer))))))
+          (gdev-git--keep-actions #'magit-refresh-buffer))))))
 
 (defun gdev-git--on-display (&optional _window)
   "Quando lo stato di Hit torna visibile, ridisegna le icone se il tema è cambiato."
@@ -307,15 +381,35 @@ Gli altri si ridisegnano quando tornano visibili."
           (if (memq buffer visible)
               ;; Una cartella sparita non deve fermare il cambio di tema.
               (with-demoted-errors "Hit: %S"
-                (magit-refresh-buffer))
+                (gdev-git--keep-actions #'magit-refresh-buffer))
             (setq gdev-git--theme-stale t)))))))
 
 (add-hook 'gdev-ui-after-theme-hook #'gdev-git--refresh-after-theme)
 
 (defun gdev-git--style-headings ()
-  "Usa il carattere dell'interfaccia per i titoli delle sezioni di Hit."
-  (face-remap-add-relative 'magit-section-heading
-                           '(:inherit (variable-pitch gdev-ui-view-heading))))
+  "Coordina titoli, riferimenti e selezione di Hit con il tema del Workbench.
+Le facce restano locali alla vista. Le righe di codice e le differenze
+tra parole conservano i colori e il carattere della modalità."
+  (dolist (entry '((magit-section-heading (:inherit (variable-pitch gdev-ui-view-heading)))
+                   (magit-section-child-count variable-pitch gdev-ui-secondary)
+                   (magit-section-highlight gdev-ui-side-current)
+                   (magit-diff-file-heading gdev-ui-action)
+                   (magit-diff-file-heading-highlight gdev-ui-action gdev-ui-side-current)
+                   (magit-diff-hunk-heading gdev-ui-side-surface)
+                   (magit-diff-hunk-heading-highlight gdev-ui-side-current)
+                   (magit-section-heading-selection gdev-ui-side-selection)
+                   (magit-diff-file-heading-selection gdev-ui-side-selection)
+                   (magit-diff-hunk-heading-selection gdev-ui-side-selection)
+                   (magit-head gdev-ui-action)
+                   (magit-branch-local gdev-ui-action)
+                   (magit-branch-remote gdev-ui-status-accent)
+                   (magit-branch-warning gdev-ui-status-warning)
+                   (magit-hash gdev-ui-secondary)
+                   (magit-log-author gdev-ui-secondary)
+                   (magit-log-date gdev-ui-secondary)
+                   (magit-diffstat-added gdev-ui-status-success)
+                   (magit-diffstat-removed gdev-ui-status-error)))
+    (apply #'face-remap-add-relative entry)))
 
 (dolist (hook '(magit-status-mode-hook magit-refs-mode-hook magit-repolist-mode-hook
                 git-commit-setup-hook git-rebase-mode-hook

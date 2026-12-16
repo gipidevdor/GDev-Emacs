@@ -19,7 +19,7 @@ while [ -L "$self" ]; do
         *) self=$(dirname "$self")/$target ;;
     esac
 done
-root=$(cd "$(dirname "$self")/.." && pwd -P)
+root=$(CDPATH='' cd "$(dirname "$self")/.." && pwd -P)
 
 if [ -z "${EMACS:-}" ]; then
     for candidate in \
@@ -52,12 +52,18 @@ if [ "${1:-}" = "emacs" ]; then
     exec "$EMACS" "--init-directory=$root" --load "$root/bin/gdev-startup-check.el" "$@"
 fi
 
+# In batch le opzioni appartengono a GDev. Senza -- Emacs interpreta
+# per esempio il -u di «sync -u» come selezione di un utente.
 if [ "${1:-}" = "agent" ] || [ "${1:-}" = "agente" ]; then
     shift
     exec "$EMACS" --batch -Q -l "$root/bin/gdev-agent-entry.el" \
-        -f gdev-agent-entry "$@"
+        -f gdev-agent-entry -- "$@"
 fi
+
+case ${1:-} in
+    -h|--help) shift; set -- help "$@" ;;
+esac
 
 exec "$EMACS" --batch -Q \
     -l "$root/bin/gdev-cli-entry.el" \
-    -f gdev-cli-entry "$@"
+    -f gdev-cli-entry -- "$@"

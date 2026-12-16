@@ -327,7 +327,7 @@ prefix arguments:
                    (if toplevel
                        (format "%s è già un repository. Crearne un altro in %s? "
                                toplevel directory)
-                     (format "Create repository in %s? " directory)))
+                     (format "Creare un repository in %s? " directory)))
               ;; Creating a new repository invalidates cached values.
               (setq magit--refresh-cache nil)
               (magit-init directory))))
@@ -412,7 +412,7 @@ consider that the parent repository."
     [[default-directory (file-name-parent-directory topdir)]]
     ([parent (magit-toplevel)]
      (magit-status-setup-buffer parent))
-    ((user-error "No parent repository"))))
+    ((user-error "Nessun repository superiore"))))
 
 ;;; Mode
 
@@ -586,12 +586,12 @@ generating a diff, then that error won't be inserted.  Refreshing
 the status buffer causes this section to disappear again."
   (when magit-this-error
     (magit-insert-section (error 'git)
-      (insert (propertize (format "%-10s" "Errore Git")
+      (insert (propertize "Errore Git: "
                           'font-lock-face 'magit-section-heading))
       (insert (propertize magit-this-error 'font-lock-face 'error))
       (when magit-show-process-buffer-hint
         (insert (substitute-command-keys
-                 "  [Type \\[magit-process-buffer] for details]")))
+                 "  [\\[magit-process-buffer] per i dettagli]")))
       (insert ?\n))
     (setq magit-this-error nil)))
 
@@ -624,7 +624,7 @@ If you do not want this reminder to be shown, remove it like so:
         (when magit-buffer-diff-files
           (insert (string-join magit-buffer-diff-files " ")))
         (insert (substitute-command-keys " \
-[\\[magit-diff-refresh] to change, \\[magit-describe-section] for help]\n"))))))
+[\\[magit-diff-refresh] per modificare, \\[magit-describe-section] per la guida]\n"))))))
 
 ;;;; Reference Headers
 
@@ -683,21 +683,21 @@ arguments are for internal use only."
                            "(nessun messaggio di commit)"))))
              ((magit--unnamed-upstream-p remote merge)
               (concat (propertize merge  'font-lock-face 'magit-branch-remote)
-                      " from "
+                      " da "
                       (propertize remote 'font-lock-face 'bold)))
              ((magit--valid-upstream-p remote merge)
               (if (equal remote ".")
                   (concat
                    (propertize merge 'font-lock-face 'magit-branch-local) " "
-                   (propertize "does not exist"
+                   (propertize "non esiste"
                                'font-lock-face 'magit-branch-warning))
                 (format
                  "%s %s %s"
                  (propertize merge 'font-lock-face 'magit-branch-remote)
-                 (propertize "does not exist on"
+                 (propertize "non esiste su"
                              'font-lock-face 'magit-branch-warning)
                  (propertize remote 'font-lock-face 'magit-branch-remote))))
-             ((propertize "invalid upstream configuration"
+             ((propertize "configurazione del ramo di riferimento non valida"
                           'font-lock-face 'magit-branch-warning))))
           (insert ?\n))))))
 
@@ -721,10 +721,10 @@ arguments are for internal use only."
          [[remote (magit-get-push-remote branch)]]
          ((magit-remote-p remote)
           (concat target " "
-                  (propertize "does not exist"
+                  (propertize "non esiste"
                               'font-lock-face 'magit-branch-warning)))
          ((concat remote " "
-                  (propertize "remote does not exist"
+                  (propertize "non è un repository remoto configurato"
                               'font-lock-face 'magit-branch-warning)))))
       (insert ?\n))))
 
@@ -768,7 +768,7 @@ arguments are for internal use only."
   "Insert a header line showing the path to the repository top-level."
   (let ((topdir (magit-toplevel)))
     (magit-insert-section (repo topdir)
-      (insert (format "%-10s%s\n" "Repo: " (abbreviate-file-name topdir))))))
+      (insert (format "%-10s%s\n" "Percorso: " (abbreviate-file-name topdir))))))
 
 (defun magit-insert-remote-header ()
   "Insert a header line about the remote of the current branch.

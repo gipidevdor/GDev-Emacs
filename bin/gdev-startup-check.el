@@ -38,7 +38,8 @@
          (json (json-serialize result :null-object :null :false-object :false))
          (directory (getenv "GDEV_STARTUP_CHECK_DIR"))
          (coding-system-for-write 'utf-8-unix))
-    (when (and directory (file-directory-p directory))
+    ;; Una variabile vuota non deve pubblicare il riscontro nel progetto aperto.
+    (when (and directory (not (equal directory "")) (file-directory-p directory))
       (with-temp-file (expand-file-name "result.json" directory) (insert json "\n"))
       ;; Lo stato viene pubblicato soltanto dopo il riscontro completo.
       (with-temp-file (expand-file-name "status.tmp" directory)

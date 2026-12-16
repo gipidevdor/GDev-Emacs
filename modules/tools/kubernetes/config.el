@@ -32,27 +32,49 @@
 
 (defun gdev-kubernetes--show (name &rest arguments)
   "Mostra in NAME l'esito del comando kubectl ARGUMENTS."
-  (unless (executable-find "kubectl") (user-error "kubectl non è disponibile"))
+  (gdev-require-executable "kubectl")
   (gdev-compile (gdev-command-line "kubectl" (gdev-kubernetes--options) arguments)
                 (concat "Kubernetes · " name) default-directory))
 
+(defun gdev-kubernetes--read-context ()
+  "Proponi solo contesti presenti nella configurazione di kubectl."
+  (gdev-require-executable "kubectl")
+  (let* ((directory default-directory)
+         (contexts
+          (gdev-inherit-environment
+           (lambda ()
+             (with-temp-buffer
+               (setq default-directory directory)
+               (unless (equal 0 (process-file "kubectl" nil '(t nil) nil
+                                              "config" "get-contexts" "-o" "name"))
+                 (user-error "Impossibile leggere i contesti. Controlla la configurazione di kubectl"))
+               (split-string (buffer-string) "[\r\n]+" t))))))
+    (unless contexts (user-error "Nessun contesto Kubernetes configurato"))
+    (let ((choice (completing-read "Contesto Kubernetes: " contexts nil t)))
+      (unless (member choice contexts) (user-error "Scegli un contesto Kubernetes"))
+      choice)))
+
 (defun gdev-kubernetes-select-context (context)
   "Usa CONTEXT per le viste Kubernetes di GDev."
-  (interactive
-   (list (completing-read "Contesto Kubernetes: "
-                          (process-lines "kubectl" "config" "get-contexts" "-o" "name") nil t)))
+  (interactive (list (gdev-kubernetes--read-context)))
   (setq gdev-kubernetes-context context))
 
 (defun gdev-kubernetes-resources (resource)
   "Mostra la risorsa Kubernetes RESOURCE."
-  (interactive (list (completing-read "Risorsa Kubernetes: "
-                                     '("pods" "deployments" "services" "ingresses" "events" "jobs")
-                                     nil t nil nil "pods")))
+  (interactive
+   (progn
+     (gdev-require-executable "kubectl")
+     (list (completing-read "Risorsa Kubernetes: "
+                            '("pods" "deployments" "services" "ingresses" "events" "jobs")
+                            nil t nil nil "pods"))))
   (gdev-kubernetes--show resource "get" resource "-o" "wide" "--request-timeout=15s"))
 
 (defun gdev-kubernetes-logs (pod &optional container)
   "Mostra le ultime righe di POD, con CONTAINER opzionale."
-  (interactive (list (read-string "Pod: ") (read-string "Container (vuoto = predefinito): ")))
+  (interactive
+   (progn
+     (gdev-require-executable "kubectl")
+     (list (read-string "Pod: ") (read-string "Container (vuoto = predefinito): "))))
   (unless (and (not (string-empty-p pod)) (not (string-prefix-p "-" pod)))
     (user-error "Indica il nome del pod"))
   (gdev-kubernetes--show "Registro" "logs" pod "--tail=200" "--request-timeout=20s"

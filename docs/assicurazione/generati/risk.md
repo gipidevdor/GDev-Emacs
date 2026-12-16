@@ -1,4 +1,4 @@
-<!-- Generato da GDev; non modificare. Fonti sha256:f37ef2a16692e4eaefb0741a1861499c69800f42c4409f91d815f38f22d2ee95 -->
+<!-- Generato da GDev; non modificare. Fonti sha256:4ebd886063b989fd9032644287d3acaf3750fd0b4927cd6c5c5f03943c3ebce1 -->
 
 # Analisi dei rischi
 
@@ -120,7 +120,7 @@
 		("project-report"
 		 "gdev-test-project-real-lifecycle-requires-current-runs-and-invalidates-changes")
 		:procedure "GDEV-VERIFY")
-   (:id "GDEV-P07" :version 7 :statement
+   (:id "GDEV-P07" :version 8 :statement
 		"Tasti, pulsanti, menu, CLI e MCP devono usare gli stessi servizi e preservare il contesto dello spazio. La consultazione evita scansioni di verifica superflue e mantiene navigazione, filtri e azioni accessibili nelle finestre strette. La selezione di un risultato di ricerca aggiorna solo il suo controllo e il riepilogo; le frecce, Invio e Spazio mantengono distinte navigazione, apertura e selezione per la sostituzione. Il rilevamento dei test conserva la diagnosi dei comandi falliti e offre apertura del registro, ripetizione e annullamento; comandi sul documento e catalogo condividono radice e runtime JavaScript e TypeScript. La scelta ripetuta di una vista mantiene il fuoco. I pannelli vuoti propongono il passo disponibile. Errori e annullamenti nell’interruzione consentono un nuovo tentativo e conservano gli esiti già pubblicati."
 		:origin "Mandato dell’utente e AGENTS.md" :rationale
 		"Rendere lo sviluppo controllato e dimostrabile"
@@ -152,7 +152,18 @@
                 "test/gdev-command-sidebar-test.el"
                 "lisp/gdev-mcp-server.el" "test/gdev-mcp-test.el" "test/gdev-tools-test.el")
 		:tests
-		("gdev-test-project-explorer-keeps-member-roots-and-target"
+		("gdev-test-install-launcher-keeps-checkout-profile-and-arguments"
+                 "gdev-test-install-standard-entry-resolves-relative-profile-paths"
+                 "gdev-test-install-startup-receipt-rejects-errors-and-missing-interface"
+                 "gdev-test-project-explorer-keeps-member-roots-and-target"
+                 "gdev-test-command-sidebar-minibuffer-does-not-open-nested-search"
+                 "gdev-test-command-sidebar-starts-on-wide-dashboard-and-respects-hide"
+                 "gdev-test-command-sidebar-warning-does-not-split-the-editor"
+                 "gdev-test-context-shortcuts-respect-availability-and-recheck-selection"
+                 "gdev-test-ui-contract-actions-fit-a-single-long-command"
+                 "gdev-test-ui-contract-close-button-for-the-current-tab"
+                 "gdev-test-launch-recompile-output-preserves-or-widens-resource-as-needed"
+                 "gdev-test-project-python-arguments-stay-literal-and-failures-remain-auditable"
                  "gdev-test-project-explorer-dired-follows-active-root"
                  "gdev-test-project-explorer-outside-file-keeps-search"
                  "gdev-test-writing-templates-open-from-a-cold-workbench"
@@ -258,7 +269,7 @@
 		 "test/gdev-reliability-test.py")
 		:tests ("test/gdev-reliability-test.py") :procedure
 		"GDEV-VERIFY")
-	   (:id "GDEV-Q03" :version 4 :statement
+	   (:id "GDEV-Q03" :version 5 :statement
 		"Gli spazi devono conservare stato coerente e isolato attraverso aggiornamenti, errori e ripristini. Il checkpoint comprende schede, cartelle e disposizione anche senza nuove modifiche al testo. L'ambiente della shell viene pubblicato completo, con attesa limitata e senza accettare richieste annullate o superate. La compilazione ripetuta conserva il percorso degli eseguibili locale al documento. File sensibili e remoti restano esclusi dalle copie di sicurezza e dalle bozze persistenti."
 		:origin "Mandato dell’utente e AGENTS.md" :rationale
 		"Rendere lo sviluppo controllato e dimostrabile"
@@ -274,9 +285,22 @@
                 "lisp/gdev-core.el"
                 "lisp/gdev-drafts.el" "lisp/gdev-lib.el" "lisp/gdev-file-scope.el" "test/gdev-core-paths-test.el"
                 "test/gdev-operational-recovery-test.el")
-		:tests ("gdev-test-sensitive-files-follow-local-aliases-and-current-rules" "gdev-test-sensitive-files-avoid-remote-io-and-protect-unresolved-paths" "gdev-test-sensitive-files-recognize-physical-case-aliases" "gdev-test-sensitive-files-preserve-case-sensitive-filesystem-rules" "gdev-test-core-sensitive-aliases-skip-real-backups-and-undo-storage" "gdev-test-core-session-drafts-exclude-sensitive-aliases" "test/gdev-reliability-test.py"
+		:tests ("gdev-test-workspaces-restore-preserves-unrelated-tabs-and-drafts"
+                 "gdev-test-workspaces-restore-does-not-match-a-renamed-draft-tab-twice"
+                 "gdev-test-workspaces-restore-recovers-unlinked-drafts"
+                 "gdev-test-workspaces-restore-reopens-only-missing-drafts"
+                 "gdev-test-workspaces-save-restore-keeps-draft-identities"
+                 "gdev-test-workspaces-legacy-import-keeps-draft-identities"
+                 "gdev-test-state-db-enable-defaults-preserves-user-choices"
+                 "gdev-test-state-db-enable-defaults-keeps-template-order"
+                 "gdev-test-module-report-follows-effective-status"
+                 "gdev-test-template-matches-disk"
+                 "gdev-test-state-db-disabled-language-stays-off-in-files-and-projects"
+                 "gdev-test-state-db-enable-defaults-rolls-back-as-a-group"
+                 "gdev-test-sensitive-files-follow-local-aliases-and-current-rules" "gdev-test-sensitive-files-avoid-remote-io-and-protect-unresolved-paths" "gdev-test-sensitive-files-recognize-physical-case-aliases" "gdev-test-sensitive-files-preserve-case-sensitive-filesystem-rules" "gdev-test-core-sensitive-aliases-skip-real-backups-and-undo-storage" "gdev-test-core-session-drafts-exclude-sensitive-aliases" "test/gdev-reliability-test.py"
                 "gdev-test-core-backups-keep-all-file-protections-after-load"
                 "gdev-test-core-recompile-preserves-an-exec-path-only-override"
+                "gdev-test-core-compile-keeps-interactive-remote-and-unrelated-transport"
                 "gdev-test-core-session-drafts-respect-sensitive-files-and-updated-rules"
                 "gdev-test-operational-environment-refresh-keeps-the-editor-responsive"
                 "gdev-test-operational-environment-timeout-preserves-the-cache"
@@ -304,7 +328,7 @@
 		("test/gdev-reliability-test.py"
 		 "test/gdev-assurance-git-test.py")
 		:procedure "GDEV-VERIFY")
-	   (:id "GDEV-Q05" :version 2 :statement
+	   (:id "GDEV-Q05" :version 3 :statement
 		"I fork devono conservare i contratti di integrazione e la distribuzione deve mantenere la compatibilità dichiarata."
 		:origin "Mandato dell’utente e AGENTS.md" :rationale
 		"Rendere lo sviluppo controllato e dimostrabile"
@@ -321,7 +345,51 @@
                 "lisp/gdev-voice-backend.el"
                 "test/gdev-voice-audio-test.el")
 		:tests
-		("gdev-test-new-project-invalidates-cached-parent-and-alias-before-opening"
+		("gdev-fork-diff-hl-keeps-long-revision-names-within-name-max"
+                 "gdev-fork-difftastic-navigates-parse-errors-with-and-without-position"
+                 "gdev-test-bundled-autoloads-find-package-libraries"
+                 "gdev-test-bundled-package-provenance"
+                 "gdev-test-fork-hcl-end-stops-at-incomplete-block"
+                 "gdev-test-fork-hcl-end-without-opening-brace"
+                 "gdev-test-fork-hcl-marks-a-complete-block-without-count"
+                 "gdev-test-fork-takes-precedence-over-an-installed-copy"
+                 "gdev-test-forks-ace-window-position"
+                 "gdev-test-forks-breadcrumb-imenu-region"
+                 "gdev-test-forks-breadcrumb-overlay"
+                 "gdev-test-forks-breadcrumb-jump-overlay"
+                 "gdev-test-forks-dape-disassemble-focus"
+                 "gdev-test-forks-dash-cycle-fresh-list"
+                 "gdev-test-forks-devdocs-multiple-docsets"
+                 "gdev-test-forks-eat-paste-edits-line-without-sending"
+                 "gdev-test-forks-editor-consult-term-history"
+                 "gdev-test-forks-editor-jinx-restricted-buffer"
+                 "gdev-test-forks-editor-marginalia-dired-offline"
+                 "gdev-test-forks-editor-multiple-cursors-empty-region"
+                 "gdev-test-forks-editor-multiple-cursors-regexp-at-end"
+                 "gdev-test-forks-editor-vertico-active-miniwindow"
+                 "gdev-test-forks-forge-reply"
+                 "gdev-test-forks-gfm-last-fence"
+                 "gdev-test-forks-indent-bars-buffer-local"
+                 "gdev-test-forks-magit-module-push"
+                 "gdev-test-forks-markdown-drop-file"
+                 "gdev-test-forks-markdown-export-suppresses-template"
+                 "gdev-test-forks-markdown-one-button-per-checkbox"
+                 "gdev-test-forks-markdown-table-scan"
+                 "gdev-test-forks-sly-eval-tolerates-closed-source"
+                 "gdev-test-forks-sly-print-stays-in-source"
+                 "gdev-test-forks-swift-empty-comment"
+                 "gdev-test-forks-swift-imenu"
+                 "gdev-test-forks-swift-local-hook"
+                 "gdev-test-forks-swift-prefix"
+                 "gdev-test-forks-transient-isearch-return"
+                 "gdev-test-forks-x509-arguments-preserve-values"
+                 "gdev-test-forks-x509-asn1-mixed-offsets"
+                 "gdev-test-forks-x509-dwim-finds-first-recognized-block"
+                 "gdev-test-forks-x509-p12-cleans-up-after-start-error"
+                 "gdev-test-forks-x509-swoop-preserves-view-map"
+                 "gdev-test-org-gc-lock-keeps-only-active-sessions"
+                 "gdev-test-org-outline-path-includes-preamble-and-heading"
+                 "gdev-test-new-project-invalidates-cached-parent-and-alias-before-opening"
                  "gdev-test-new-project-refreshes-the-installed-backend-cache"
                  "gdev-test-new-project-initialization-failure-preserves-context-and-cache"
                  "gdev-test-lsp-refactor-bounds-prefers-the-active-region"
@@ -459,7 +527,7 @@
                 "gdev-agent-interface-headless-procedure-failure-is-an-error"
                 "gdev-agent-interface-process-labels-are-italian-and-codes-stable"
                 "test/gdev-cli-contract-test.py"))
-   (:id "GDEV-P14" :version 4
+   (:id "GDEV-P14" :version 5
         :statement "Le operazioni di progetto devono riconoscere il contesto dai manifesti, attivare gli adattatori necessari e preparare gli artefatti richiesti prima dell'esecuzione effettiva. Le scelte esplicite prevalgono sulle deduzioni; errori, annullamenti e risposte superate non producono un successo. L'installazione instrada anche l'icona Emacs ordinaria verso GDev, conserva in un backup privato gli ingressi personali precedenti e ripristina gli spostamenti se la pubblicazione fallisce. La verifica nativa distingue i due ingressi e conserva avvisi e riscontri."
         :origin "Mandato dell'utente sull'ergonomia e l'autoconfigurazione per ogni tipo di progetto, inclusi Cpp, Perl e Python"
         :rationale "Governare l'integrazione automatica con un contratto tematico comune ed esiti osservabili"
@@ -482,7 +550,34 @@
                 "test/gdev-gui-startup-runner-test.py"
                 "test/gdev-install-test.el"
                 ".gdev-assurance/procedures/cli.lavorazione")
-        :tests ("gdev-test-make-recognizes-folders-without-git-for-every-marker"
+        :tests ("gdev-test-project-operation-external-document-and-control-keep-their-project"
+                 "gdev-test-project-operation-fileless-task-in-subproject"
+                 "gdev-test-project-operation-nested-project-debug-and-codex"
+                 "gdev-test-project-build-root-follows-the-build-module"
+                 "gdev-test-auto-modules-first-file-matches-language-module-associations"
+                 "gdev-test-project-operation-distribution-keeps-rust-opt-in"
+                 "gdev-test-project-operation-control-follows-language-dispatch"
+                 "gdev-test-project-operation-parity-keeps-language-inside-workspace"
+                 "gdev-test-auto-modules-language-prefix-keeps-specific-and-personal-keys"
+                 "gdev-test-corfu-completes-local-project-and-data-files"
+                 "gdev-test-corfu-falls-back-after-eglot-request-error"
+                 "gdev-test-corfu-bounds-only-interruptible-eglot-queries"
+                 "gdev-test-auto-modules-go-retains-commands-without-grammars"
+                 "gdev-test-auto-modules-batch-grammar-respects-explicit-choices"
+                 "gdev-test-corfu-fills-language-gaps-locally"
+                 "gdev-test-auto-modules-personal-associations-precede-language-defaults"
+                 "gdev-test-behavior-lsp-javascript-without-manifest"
+                 "gdev-test-behavior-lsp-typescript-without-grammar"
+                 "gdev-test-behavior-lsp-deno-respects-workspace-settings"
+                 "gdev-test-corfu-timer-respects-selected-window-during-background-work"
+                 "gdev-test-corfu-completes-new-code-and-preserves-case"
+                 "gdev-test-corfu-yields-to-server-and-falls-back-on-empty-results"
+                 "gdev-test-forks-editor-sly-offline-completion"
+                 "gdev-test-forks-editor-indent-guides-classic-cc"
+                 "gdev-test-project-operation-nested-project-keeps-parent-profiles-separate"
+                 "gdev-test-project-operation-respects-a-project-at-the-current-directory"
+                 "gdev-test-project-operation-task-stays-in-an-unmarked-workspace"
+                 "gdev-test-make-recognizes-folders-without-git-for-every-marker"
                 "gdev-test-project-operation-fileless-editor-uses-workspace-and-keeps-explicit-context"
                 "gdev-test-make-default-build-produces-a-real-executable"
                 "gdev-test-make-variables-are-data-and-persist-per-project"

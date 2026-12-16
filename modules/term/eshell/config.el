@@ -26,6 +26,11 @@
 (defvar eshell-scroll-to-bottom-on-input)
 (defvar eshell-destroy-buffer-when-process-dies)
 (defvar eshell-visual-commands)
+(defvar eshell-banner-message)
+
+(with-eval-after-load 'em-banner
+  (when (equal eshell-banner-message "Welcome to the Emacs shell\n\n")
+    (setq eshell-banner-message "Interprete Lisp di Emacs\n\n")))
 
 (setq eshell-directory-name (gdev-state-file "eshell/")
       eshell-buffer-name "*Interprete Lisp*"

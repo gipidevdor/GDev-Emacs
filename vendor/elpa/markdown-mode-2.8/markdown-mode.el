@@ -1,4 +1,9 @@
 ;;; markdown-mode.el --- Major mode for Markdown-formatted text -*- lexical-binding: t; -*-
+;; GDev 2026-12-15 (jrblevin/markdown-mode@3cd9caee5c31) Gestisce i blocchi di codice non chiusi a fine documento.
+;; GDev 2026-12-15 (jrblevin/markdown-mode@28ca816f8ac5) Riusa il pulsante di ciascuna casella di attività.
+;; GDev 2026-12-15 (jrblevin/markdown-mode@80460e2818c3) Limita la ricerca del codice in linea alla riga della tabella.
+;; GDev 2026-12-15 (jrblevin/markdown-mode@63321854d5da) Evita l’inserimento automatico di modelli durante l’esportazione HTML.
+;; GDev 2026-12-15 (jrblevin/markdown-mode@311cd207a995) Inserisce il collegamento al file trascinato con la scelta predefinita.
 
 ;; Copyright (C) 2007-2026 Jason R. Blevins and markdown-mode
 ;; contributors (see the commit log for details).
@@ -49,6 +54,7 @@
 (defvar flyspell-generic-check-word-predicate)
 (defvar electric-pair-pairs)
 (defvar sh-ancestor-alist)
+(defvar auto-insert)
 
 (declare-function project-roots "project")
 (declare-function sh-set-shell "sh-script")
@@ -721,7 +727,7 @@ This may also be a cons cell where the behavior for `C-a' and
 When the value is the symbol,
   - `copy-and-insert' -- copy file in current directory and insert its link
   - `open' -- open dropped file in Emacs
-  - `insert-link' -- insert link of dropped/pasted file
+  - `file-link' -- insert link of dropped/pasted file
   - `ask' -- ask what to do out of the above."
   :group 'markdown
   :package-version '(markdown-mode "2.8")
@@ -2850,22 +2856,31 @@ because `thing-at-point-looking-at' does not work reliably with
 The match data is set as follows:
 Group 1 matches the opening backquotes.
 Group 2 matches the code fragment itself, without backquotes.
-Group 3 matches the closing backquotes."
+Group 3 matches the closing backquotes.
+
+A table row cannot contain a code fragment that spans lines, so
+when POS is on a table row only that row is searched.  Otherwise
+every candidate would rescan the whole table, which is a single
+text block, making fontification quadratic in the table size."
   (save-excursion
     (goto-char pos)
-    (let ((old-point (point))
-          (end-of-block (progn (markdown-end-of-text-block) (point)))
-          found)
-      (if from
-          (goto-char from)
-        (markdown-beginning-of-text-block))
-      (while (and (markdown-match-code end-of-block)
-                  (setq found t)
-                  (< (match-end 0) old-point)))
-      (let ((match-group (if (eq (char-after (match-beginning 0)) ?`) 0 1)))
-        (and found                                        ; matched something
-             (<= (match-beginning match-group) old-point) ; match contains old-point
-             (> (match-end 0) old-point))))))
+    (save-restriction
+      (when (progn (beginning-of-line) (looking-at-p "[ \t]*|"))
+        (narrow-to-region (line-beginning-position) (line-end-position)))
+      (goto-char pos)
+      (let ((old-point (point))
+            (end-of-block (progn (markdown-end-of-text-block) (point)))
+            found)
+        (if from
+            (goto-char from)
+          (markdown-beginning-of-text-block))
+        (while (and (markdown-match-code end-of-block)
+                    (setq found t)
+                    (< (match-end 0) old-point)))
+        (let ((match-group (if (eq (char-after (match-beginning 0)) ?`) 0 1)))
+          (and found                                        ; matched something
+               (<= (match-beginning match-group) old-point) ; match contains old-point
+               (> (match-end 0) old-point)))))))
 
 (defun markdown-inline-code-at-pos-p (pos)
   "Return non-nil if there is an inline code fragment at POS.
@@ -4785,7 +4800,8 @@ at the beginning of the block."
        while pos-prop
        for lang = (markdown-code-block-lang pos-prop)
        do (progn (when lang (markdown-gfm-add-used-language lang))
-                 (goto-char (next-single-property-change (point) prop)))))))
+                 (goto-char (or (next-single-property-change (point) prop)
+                                (point-max))))))))
 
 (defun markdown-insert-foldable-block ()
   "Insert details disclosure element to make content foldable.
@@ -7925,6 +7941,7 @@ current filename, but with the extension removed and replaced with .html."
     (let* ((init-buf (current-buffer))
            (init-point (point))
            (init-buf-string (buffer-string))
+           (auto-insert nil)
            (output-buffer (find-file-noselect output-file))
            (output-buffer-name (buffer-name output-buffer)))
       (run-hooks 'markdown-before-export-hook)
@@ -9075,8 +9092,21 @@ Returns nil if there is no task list item at the point."
     (let ((case-fold-search t))
       (save-excursion
         (while (re-search-forward markdown-regex-gfm-checkbox end t)
-          (make-button (match-beginning 1) (match-end 1)
-                       :type 'markdown-gfm-checkbox-button))))))
+          (let ((btn-start (match-beginning 1))
+                (btn-end (match-end 1))
+                found)
+            ;; Keep a button which has already been made for this checkbox and
+            ;; remove stale checkbox buttons whose range no longer matches it
+            (dolist (ov (overlays-in btn-start btn-end))
+              (when (and (overlay-get ov 'button)
+                         (eq (overlay-get ov 'type) 'markdown-gfm-checkbox-button))
+                (if (and (not found)
+                         (= (overlay-start ov) btn-start)
+                         (= (overlay-end ov) btn-end))
+                    (setq found t)
+                  (delete-overlay ov))))
+            (unless found
+              (make-button btn-start btn-end :type 'markdown-gfm-checkbox-button))))))))
 
 ;; Called when any modification is made to buffer text.
 (defun markdown-gfm-checkbox-after-change-function (beg end _)
@@ -10346,7 +10376,7 @@ rows and columns and the column alignment."
     (cl-case (car choice)
       (?c 'copy-and-insert)
       (?o 'open)
-      (?i 'insert)
+      (?i 'file-link)
       (otherwise (markdown--dnd-read-method)))))
 
 (defun markdown--dnd-insert-path (filename)
@@ -10372,7 +10402,9 @@ rows and columns and the column alignment."
          (markdown--dnd-insert-path (file-relative-name copied))))
       (open
        (dnd-open-local-file url action))
-      (insert (markdown--dnd-insert-path (file-relative-name filename))))))
+      ;; Keep working with the former action and its documented name.
+      ((file-link insert insert-link)
+       (markdown--dnd-insert-path (file-relative-name filename))))))
 
 (defun markdown--dnd-multi-local-file-handler (urls action)
   (let ((multile-urls-p (> (length urls) 1)))

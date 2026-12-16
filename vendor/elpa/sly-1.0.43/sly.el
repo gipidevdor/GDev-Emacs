@@ -1,5 +1,7 @@
 ;;; sly.el --- Sylvester the Cat's Common Lisp IDE  -*- lexical-binding: t; -*-
 ;; GDev 2026-11-19: Consigli moderni e completamento nella finestra effettivamente mostrata prima del ridimensionamento.
+;; GDev 2026-12-15. Controllo del buffer alla risposta asincrona (ZShaftel, d4e6547ea2f5).
+;; GDev 2026-12-15. Scarta la stampa se il documento di destinazione è chiuso.
 
 ;; Version: 1.0.43
 ;; URL: https://github.com/joaotavora/sly
@@ -2459,7 +2461,8 @@ alist of bindings"
         (sexp (or package (sly-current-package)))
       ((:ok result)
        (when cont
-         (set-buffer buffer)
+         (when (buffer-live-p buffer)
+           (set-buffer buffer))
          (cl-progv (mapcar #'car env) (mapcar #'cdr env)
            (if debug-on-error
                (funcall cont result)
@@ -4210,18 +4213,21 @@ kill ring."
 
 (defun sly-eval-print (string)
   "Eval STRING in Lisp; insert any output and the result at point."
-  (sly-eval-async `(slynk:eval-and-grab-output ,string)
-    (lambda (result)
-      (cl-destructuring-bind (output value) result
-        (push-mark)
-        (let* ((start (point))
-               (ppss (syntax-ppss))
-               (string-or-comment-p (or (nth 3 ppss) (nth 4 ppss))))
-          (insert output (if string-or-comment-p
-                             ""
-                           " => ") value)
-          (unless string-or-comment-p
-            (comment-region start (point) 1)))))))
+  (let ((source (current-buffer)))
+    (sly-eval-async `(slynk:eval-and-grab-output ,string)
+      (lambda (result)
+        ;; A late reply may be dispatched in the connection buffer.
+        (when (eq source (current-buffer))
+          (cl-destructuring-bind (output value) result
+            (push-mark)
+            (let* ((start (point))
+                   (ppss (syntax-ppss))
+                   (string-or-comment-p (or (nth 3 ppss) (nth 4 ppss))))
+              (insert output (if string-or-comment-p
+                                 ""
+                               " => ") value)
+              (unless string-or-comment-p
+                (comment-region start (point) 1)))))))))
 
 (defun sly-eval-save (string)
   "Evaluate STRING in Lisp and save the result in the kill ring."

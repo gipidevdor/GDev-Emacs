@@ -1,6 +1,6 @@
 # Operazioni automatiche del progetto
 
-Apri una cartella e usa **Progetto › Compila** (`F7`, `⌘B`). Il comando
+Apri una cartella e usa **Progetto › Compila** (`F7`, `⇧⌘B`). Il comando
 cerca i manifesti anche dalle sottocartelle e senza Git; funziona da un
 README e dalle viste laterali. Il sistema del progetto governa le regole
 di costruzione. CMake e Meson preparano l'albero quando manca; Perl
@@ -13,6 +13,11 @@ dello spazio se la cartella ereditata dal buffer appartiene a un altro
 progetto. Una sottocartella dello spazio resta utilizzabile. I documenti
 associati a un file conservano il proprio contesto; «Cambia progetto»
 mantiene la precedenza esplicita della cartella scelta.
+
+La ricerca dei manifesti per compilazione, attività e profili si ferma
+alla radice del progetto o della cartella aperta nello spazio. Un progetto
+vuoto, per esempio, non eredita il Makefile della cartella superiore.
+Se apri un file esterno allo spazio, la compilazione usa il suo progetto.
 
 **Progetto › Controlla progetto** mostra cartella, sistema, profilo e
 strumento del motore, con azioni per compilare, configurare, eseguire i

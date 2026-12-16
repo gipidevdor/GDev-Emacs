@@ -1,5 +1,8 @@
 ;;; swift-mode-lexer.el --- Major-mode for Apple's Swift programming language, lexer. -*- lexical-binding: t -*-
 
+;; GDev-Emacs, 2026-12-15. Avanza anche sui prefissi isolati #, @ e $.
+;; https://github.com/swift-emacs/swift-mode/commit/5ee70779cd6d4f643016d6d0f4d5ed7d33766334
+
 ;; Copyright (C) 2014-2021 taku0, Chris Barrett, Bozhidar Batsov,
 ;;                         Arthur Evstifeev
 
@@ -1290,11 +1293,14 @@ Keep point if point is not after an identifier."
 
 Skip also comments and spaces between point and the identifier.
 
-Keep point if point is not before an identifier."
-  (let ((pos (point)))
+Return non-nil if the point is moved.  Keep point and return nil if point is
+not before an identifier."
+  (let ((pos (point))
+        (sign-skipped nil))
     (forward-comment (point-max))
     (when (memq (char-after) '(?$ ?@ ?#))
-      (forward-char))
+      (forward-char)
+      (setq sign-skipped t))
     (cond
      ((eq (char-after) ?`)
       (swift-mode:forward-string-chunk)
@@ -1302,6 +1308,9 @@ Keep point if point is not before an identifier."
 
      ((and (char-after) (memq (char-syntax (char-after)) '(?w ?_)))
       (skip-syntax-forward "w_")
+      t)
+
+     (sign-skipped
       t)
 
      (t

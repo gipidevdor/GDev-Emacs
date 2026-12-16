@@ -24,7 +24,7 @@
   '((bash . sh-script) (c . c-ts-mode) (cpp . c-ts-mode) (cmake . cmake-ts-mode)
     (c-sharp . csharp-mode) (css . css-mode) (go . go-ts-mode) (gomod . go-ts-mode)
     (html . html-ts-mode) (java . java-ts-mode) (javascript . js) (jsdoc . js)
-    (json . json-ts-mode) (python . python) (rust . rust-ts-mode) (toml . toml-ts-mode)
+    (json . json-ts-mode) (python . python) (toml . toml-ts-mode)
     (tsx . typescript-ts-mode) (typescript . typescript-ts-mode) (yaml . yaml-ts-mode))
   "Grammatiche che GDev installa in anticipo (`gdev sync').
 Ogni voce associa la grammatica alla libreria la cui modalità la usa.
@@ -46,7 +46,6 @@ modalità è stata scritta.")
     (jsdoc "https://github.com/tree-sitter/tree-sitter-jsdoc" "v0.23.2")
     (json "https://github.com/tree-sitter/tree-sitter-json" "v0.24.8")
     (python "https://github.com/tree-sitter/tree-sitter-python" "v0.23.6")
-    (rust "https://github.com/tree-sitter/tree-sitter-rust" "v0.23.2")
     (toml "https://github.com/tree-sitter-grammars/tree-sitter-toml" "v0.7.0")
     (tsx "https://github.com/tree-sitter/tree-sitter-typescript" "v0.23.2" "tsx/src")
     (typescript "https://github.com/tree-sitter/tree-sitter-typescript" "v0.23.2" "typescript/src")

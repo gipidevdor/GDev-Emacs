@@ -92,5 +92,40 @@
           (when (buffer-live-p diff-hl-dired-process-buffer)
             (kill-buffer diff-hl-dired-process-buffer)))))))
 
+(ert-deftest gdev-fork-diff-hl-keeps-long-revision-names-within-name-max ()
+  "Una revisione di un file annidato ha un nome breve e distinto dalle altre."
+  (require 'diff-hl (expand-file-name "diff-hl" (gdev-bundled-package-directory 'diff-hl)))
+  (let* ((temporary-file-directory (file-name-as-directory (make-temp-file "gdev-diff-hl-" t)))
+         (prefix (apply #'concat (make-list 4 (concat (make-string 80 ?a) "/"))))
+         (path (expand-file-name (concat prefix "prova.el") temporary-file-directory))
+         (name (diff-hl-make-temp-file-name path "HEAD")))
+    (unwind-protect
+        (progn
+          (should (<= (string-bytes (file-name-nondirectory name)) 255))
+          (should (equal name (diff-hl-make-temp-file-name path "HEAD")))
+          (should-not (equal name (diff-hl-make-temp-file-name path "HEAD" 'manual)))
+          (should-not (equal name (diff-hl-make-temp-file-name path "HEAD~1")))
+          (should-not (equal name (diff-hl-make-temp-file-name (concat path ".in") "HEAD")))
+          (with-temp-file name (insert "revisione"))
+          (should (file-regular-p name)))
+      (delete-directory temporary-file-directory t))))
+
+(ert-deftest gdev-fork-difftastic-navigates-parse-errors-with-and-without-position ()
+  "La navigazione accetta le intestazioni di difft vecchie e nuove, solo se complete."
+  (package-activate-all)
+  (require 'difftastic)
+  (with-temp-buffer
+    (insert "prima.scm --- Text (1 Scheme parse error, exceeded DFT_PARSE_ERROR_LIMIT)\n"
+            "seconda.scm --- 1/2 --- Text (114 Scheme parse errors, exceeded DFT_PARSE_ERROR_LIMIT, first at 83:17)\n"
+            "seconda.scm --- 2/2 --- Text (1 Scheme parse error, exceeded DFT_PARSE_ERROR_LIMIT, first at 1:0)\n"
+            "incompleta.scm --- Text (1 Scheme parse error, exceeded DFT_PARSE_ERROR_LIMIT, first at 1:)\n"
+            "ultima.scm --- Scheme\n")
+    (difftastic-mode)
+    (goto-char (point-min))
+    (cl-letf (((symbol-function 'difftastic--get-languages) (lambda () '("Text" "Scheme"))))
+      (dolist (step '(("N" 2) ("n" 3) ("n" 5) ("P" 2) ("p" 1)))
+        (call-interactively (key-binding (car step)))
+        (should (= (line-number-at-pos) (cadr step)))))))
+
 (provide 'gdev-fork-navigazione-test)
 ;;; gdev-fork-navigazione-test.el ends here

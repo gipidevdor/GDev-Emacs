@@ -6,6 +6,8 @@
 
 ;;; Commentary:
 
+;; yasnippet GDev (yasnippet) indica in italiano se gli snippet sono pronti.
+
 ;; Scrivi un'abbreviazione e premi TAB: diventa un frammento i cui
 ;; campi si compilano uno alla volta.  I frammenti vengono da
 ;; ~/.config/gdev/snippets/ (privati; C-c i S ne crea uno lì), da snippets/

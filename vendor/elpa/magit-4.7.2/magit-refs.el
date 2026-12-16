@@ -342,15 +342,15 @@ Usa \\[magit-reset] per spostare `HEAD' sul commit sotto il cursore.
   ["Opzioni"
    (magit-for-each-ref:--contains)
    ("-M" "Modifiche già integrate"               "--merged=" magit-transient-read-revision)
-   ("-m" "Merged to HEAD"       "--merged")
-   ("-N" "Not merged"           "--no-merged=" magit-transient-read-revision)
-   ("-n" "Not merged to HEAD"   "--no-merged")
+   ("-m" "Integrati in HEAD"       "--merged")
+   ("-N" "Non integrati in"           "--no-merged=" magit-transient-read-revision)
+   ("-n" "Non integrati in HEAD"   "--no-merged")
    (magit-for-each-ref:--sort)]
   ["Azioni"
-   ("y" "Show refs, comparing them with HEAD"           magit-show-refs-head)
-   ("c" "Show refs, comparing them with current branch" magit-show-refs-current)
-   ("o" "Show refs, comparing them with other branch"   magit-show-refs-other)
-   ("r" "Show refs, changing commit count display"
+   ("y" "Confronta con HEAD"           magit-show-refs-head)
+   ("c" "Confronta con il ramo corrente" magit-show-refs-current)
+   ("o" "Confronta con un altro ramo"   magit-show-refs-other)
+   ("r" "Scegli dove contare i commit"
     magit-refs-set-show-commit-count)]
   (interactive (list (or (derived-mode-p 'magit-refs-mode)
                          current-prefix-arg)))
@@ -410,22 +410,22 @@ Compare with the current branch or `HEAD' if it is detached."
 (defun magit-show-refs-other (&optional ref args)
   "List and compare references in a dedicated buffer.
 Compared with a branch read from the user."
-  (interactive (list (magit-read-other-branch "Compare with")
+  (interactive (list (magit-read-other-branch "Confronta con")
                      (magit-show-refs-arguments)))
   (magit-refs-setup-buffer ref args))
 
 (transient-define-suffix magit-refs-set-show-commit-count ()
   "Change for which refs the commit count is shown."
-  :description "Change verbosity"
+  :description "Cambia livello di dettaglio"
   :key "v"
   :transient nil
   :if-derived 'magit-refs-mode
   (interactive)
   (setq-local magit-refs-show-commit-count
-              (magit-read-char-case "Show commit counts for " nil
-                (?a "[a]ll refs" 'all)
-                (?b "[b]ranches only" t)
-                (?n "[n]othing" nil)))
+              (magit-read-char-case "Mostra il numero di commit per " nil
+                (?a "[a] tutti i riferimenti" 'all)
+                (?b "[b] solo i rami" t)
+                (?n "[n] nessun riferimento" nil)))
   (magit-refresh))
 
 (defun magit-visit-ref ()
@@ -463,15 +463,15 @@ menu this command always behaves like `magit-show-commit'."
              (setq branch (propertize branch 'face 'magit-branch-local))
              (setq ref (propertize ref 'face 'magit-branch-remote))
              (pcase (prog1 (read-char-choice (format (propertize "\
-Branch %s already exists.
-  [c]heckout %s as-is
-  [r]reset %s to %s and checkout %s
-  [a]bort " 'face 'minibuffer-prompt) branch branch branch ref branch)
+Il ramo %s esiste già.
+  [c] passa a %s senza modificarlo
+  [r] reimposta %s su %s e passa a %s
+  [a] annulla " 'face 'minibuffer-prompt) branch branch branch ref branch)
                                              '(?c ?r ?a))
                       (message "")) ; otherwise prompt sticks
                (?c (magit-call-git "checkout" branch))
                (?r (magit-call-git "checkout" "-B" branch ref))
-               (?a (user-error "Abort"))))
+               (?a (user-error "Annullato"))))
          (magit-call-git "checkout" "-b" branch ref))
        (setq magit-buffer-refs-upstream branch)
        (magit-refresh)))
@@ -489,17 +489,17 @@ Branch %s already exists.
   :doc "Keymap for `remote' sections."
   "<remap> <magit-file-rename>"  #'magit-remote-rename
   "<remap> <magit-delete-thing>" #'magit-remote-remove
-  "<2>" (magit-menu-item "Rename %s" #'magit-remote-rename)
-  "<1>" (magit-menu-item "Remove %m" #'magit-remote-remove))
+  "<2>" (magit-menu-item "Rinomina %s" #'magit-remote-rename)
+  "<1>" (magit-menu-item "Rimuovi %m" #'magit-remote-remove))
 
 (defvar-keymap magit-branch-section-map
   :doc "Keymap for `branch' sections."
   "<remap> <magit-file-rename>"  #'magit-branch-rename
   "<remap> <magit-delete-thing>" #'magit-branch-delete
   "<remap> <magit-visit-thing>"  #'magit-visit-ref
-  "<3>" (magit-menu-item "Rename %s"    #'magit-branch-rename)
-  "<2>" (magit-menu-item "Delete %m"    #'magit-branch-delete)
-  "<1>" (magit-menu-item "Visit commit" #'magit-visit-ref))
+  "<3>" (magit-menu-item "Rinomina %s"    #'magit-branch-rename)
+  "<2>" (magit-menu-item "Elimina %m"    #'magit-branch-delete)
+  "<1>" (magit-menu-item "Apri il commit" #'magit-visit-ref))
 
 (defvar-keymap magit-shelved-branch-section-map
   :doc "Keymap for `shelved-branch' sections."
@@ -509,8 +509,8 @@ Branch %s already exists.
   :doc "Keymap for `tag' sections."
   "<remap> <magit-delete-thing>" #'magit-tag-delete
   "<remap> <magit-visit-thing>"  #'magit-visit-ref
-  "<2>" (magit-menu-item "Delete %m" #'magit-tag-delete)
-  "<1>" (magit-menu-item "Visit %s"  #'magit-visit-ref))
+  "<2>" (magit-menu-item "Elimina %m" #'magit-tag-delete)
+  "<1>" (magit-menu-item "Apri %s"  #'magit-visit-ref))
 
 (defun magit--painted-branch-as-menu-section (section)
   (and-let ((_(magit-section-match 'commit))
@@ -548,7 +548,7 @@ line is inserted at all."
   (when-let ((tags (magit-git-lines "tag" "--list" "-n" magit-buffer-refs-args)))
     (let ((_head (magit-rev-parse "HEAD")))
       (magit-insert-section (tags)
-        (magit-insert-heading (length tags) "Tags")
+        (magit-insert-heading (length tags) "Etichette")
         (dolist (tag tags)
           (string-match "^\\([^ \t]+\\)[ \t]+\\([^ \t\n].*\\)?" tag)
           (let ((tag (match-str 1 tag))
@@ -578,7 +578,7 @@ line is inserted at all."
       (magit-insert-heading
         (let ((pull (magit-get "remote" remote "url"))
               (push (magit-get "remote" remote "pushurl")))
-          (format (propertize "Remote %s (%s):"
+          (format (propertize "Remoto %s (%s):"
                               'font-lock-face 'magit-section-heading)
                   (propertize remote 'font-lock-face 'magit-branch-remote)
                   (concat pull (and pull push ", ") push))))
@@ -628,7 +628,7 @@ line is inserted at all."
 (defun magit-insert-local-branches ()
   "Insert sections showing all local branches."
   (magit-insert-section (local nil)
-    (magit-insert-heading t "Branches")
+    (magit-insert-heading t "Rami")
     (dolist (line (magit-refs--format-local-branches))
       (pcase-let ((`(,branch . ,strings) line))
         (magit-insert-section
@@ -645,7 +645,7 @@ line is inserted at all."
   "Insert sections showing all shelved branches."
   (when-let ((refs (magit-list-refs "refs/shelved/")))
     (magit-insert-section (shelved nil t)
-      (magit-insert-heading t "Shelved branches")
+      (magit-insert-heading t "Rami accantonati")
       (dolist (ref (nreverse refs))
         (magit-insert-section (shelved-branch ref t)
           (magit-insert-heading
@@ -802,7 +802,7 @@ line is inserted at all."
       (magit-git-wash (apply-partially #'magit-log-wash-log 'cherry)
         "cherry" "-v" (magit-abbrev-arg) magit-buffer-refs-upstream ref)
       (if (= (point) start)
-          (message "No cherries for %s" ref)
+          (message "Nessun commit esclusivo per %s" ref)
         (magit-make-margin-overlay)))))
 
 (defun magit-refs--maybe-format-margin (rev)

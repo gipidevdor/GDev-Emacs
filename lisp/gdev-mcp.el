@@ -970,6 +970,7 @@ il codice corrente del checkout."
 
 (defun gdev-mcp-main ()
   "Punto di ingresso di `bin/gdev-mcp' in un Emacs batch."
+  (when (equal (car command-line-args-left) "--") (pop command-line-args-left))
   (setq gdev-mcp--server-socket (gdev-mcp--arguments command-line-args-left)
         command-line-args-left nil
         ;; early-init.el sospende la raccolta della memoria fino all'avvio.

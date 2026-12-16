@@ -329,19 +329,26 @@ Con nil usa le impostazioni del progetto e quelle predefinite dello strumento."
 (defun gdev-project-view-sync (buffer)
   "Allinea BUFFER al gruppo editor e restituisci t se lo ridisegni."
   (let* ((editor (window-buffer (gdev-layout-editor)))
-         (directory (buffer-local-value 'default-directory editor))
+         (run (eq (buffer-local-value 'gdev-activity-kind buffer) 'run))
+         (directory (if run (with-current-buffer editor (gdev-default-directory))
+                      (buffer-local-value 'default-directory editor)))
          (workspace (and (fboundp 'gdev-workspace-directory) (gdev-workspace-directory directory))))
     (with-current-buffer buffer
-      (let* ((run (eq gdev-activity-kind 'run))
-             (test (eq gdev-activity-kind 'test))
+      (let* ((test (eq gdev-activity-kind 'test))
              (mode (when test (buffer-local-value 'major-mode editor)))
              (language (when test (gdev-test-catalog-language mode)))
              (profiles (and run gdev-launch-profiles))
-             (context (list workspace directory profiles language)))
+             (observed (and run (with-current-buffer editor
+                                  (cadr (gdev-project-operation-observation directory workspace)))))
+             (context (list workspace directory profiles language observed
+                            (and run (buffer-file-name editor)))))
         (unless (equal context gdev-project-view--context)
           (let* ((profiles-changed (not (equal profiles (nth 2 gdev-project-view--context))))
-                 (base (or (and run (gdev-launch-profile-root directory))
-                           workspace (gdev-project-root directory)))
+                 (base (if run
+                           (or (with-current-buffer editor (gdev-launch-profile-root directory))
+                               observed (and workspace (string-prefix-p workspace directory) workspace)
+                               directory)
+                         (or workspace (gdev-project-root directory))))
                  (root (if test (gdev-project-view--test-root language base directory) base))
                  (new-root (not (equal root gdev-project-view--root)))
                  (family (when (and test (not (file-remote-p root)))
@@ -388,7 +395,9 @@ ACCEPTED-STATUSES contiene i codici di uscita ammessi."
     (condition-case err
         (let ((process
                (make-process
-               :name "gdev-attività" :buffer output :command command :noquery t
+               ;; Il catalogo legge output strutturato, anche da processi
+               ;; che si chiudono subito. Un PTY può perderne gli ultimi dati.
+               :name "gdev-attività" :buffer output :command command :noquery t :connection-type 'pipe
                :sentinel (lambda (process _event)
                            (when (memq (process-status process) '(exit signal))
                              (let (retained)
@@ -827,6 +836,13 @@ CTest assegna i numeri prima di applicare i filtri del preset."
 (defun gdev-project-view-run ()
   "Apri Debug nello spazio corrente e mostra sessione, profili e risorse."
   (interactive)
+  ;; Appunti non passa da find-file-hook. Rileva il suo contesto qui,
+  ;; all'apertura esplicita, mantenendo il ridisegno senza accessi al disco.
+  (with-current-buffer (window-buffer (gdev-layout-editor))
+    (let ((directory (gdev-default-directory)))
+      (unless (or (file-remote-p directory)
+                  (gdev-project-operation-observation directory (gdev-workspace-directory directory)))
+        (gdev-launch-refresh-native-profile directory))))
   (when-let* ((window (gdev-activity-display (gdev-project-view-buffer 'run) 'run)))
     (with-current-buffer (window-buffer window)
       (set-window-margins window left-margin-width right-margin-width))

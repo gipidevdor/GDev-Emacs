@@ -3,8 +3,9 @@
 ;; Questo file è tuo: GDev-Emacs non lo sovrascrive mai.  Sta in
 ;; ~/.config/gdev/ (o in $GDEV_USER_DIR) accanto a packages.el e config.el.
 ;;
-;; Togli un modulo per disattivarlo: non se ne installa né se ne carica
-;; nulla.  Un modulo dentro una lista accetta opzioni (flag), per esempio
+;; Le preferenze dei moduli prevalgono su questo file. Per escludere anche
+;; l'attivazione automatica scegli Disattiva in Preferenze › Personali ›
+;; Moduli del profilo…  Un modulo in una lista accetta opzioni, per esempio
 ;; (format +onsave).  C-h d m descrive un modulo, i suoi tasti e le sue
 ;; opzioni.  Dopo una modifica, esegui in un terminale
 ;;
@@ -84,7 +85,6 @@
        sh                       ; script di shell
        python
        go                       ; moduli Go, gopls e Delve
-       rust                     ; Cargo, rust-analyzer e LLDB
        swift                    ; Swift Package Manager e SourceKit-LSP
        zig                      ; zig build e ZLS
        java                     ; Maven, Gradle e JDT LS

@@ -25,6 +25,7 @@
 ;; You should have received a copy of the GNU General Public License
 ;; along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+;; GDev, 2026-12-15. Etichette delle fonti di completamento in italiano.
 ;;; Commentary:
 
 ;; Let your completions fly! This package provides additional completion
@@ -410,7 +411,7 @@ See also `consult-history' for a more flexible variant based on
 (defvar comint-requote-function)
 
 (defvar cape--file-properties
-  (list :annotation-function (lambda (s) (if (string-suffix-p "/" s) " Dir" " File"))
+  (list :annotation-function (lambda (s) (if (string-suffix-p "/" s) " Cartella" " File"))
         :company-kind (lambda (s) (if (string-suffix-p "/" s) 'folder 'file))
         :exclusive 'no
         :category 'file)
@@ -570,7 +571,7 @@ If INTERACTIVE is nil the function acts like a Capf."
 ;;;;; cape-dabbrev
 
 (defvar cape--dabbrev-properties
-  (list :annotation-function (lambda (_) " Dabbrev")
+  (list :annotation-function (lambda (_) " Testo")
         :company-kind (lambda (_) 'text)
         :exclusive 'no
         :category 'cape-dabbrev)
@@ -644,7 +645,7 @@ See the user option `cape-dabbrev-buffer-function'."
 ;;;;; cape-dict
 
 (defvar cape--dict-properties
-  (list :annotation-function (lambda (_) " Dict")
+  (list :annotation-function (lambda (_) " Dizionario")
         :company-kind (lambda (_) 'text)
         :display-sort-function #'identity
         :cycle-sort-function #'identity

@@ -313,6 +313,86 @@ beneficia.")
   :ensure t
   :hook ((prog-mode conf-mode) . ws-butler-mode))
 
+;;;; Messaggi di apertura
+
+(defconst gdev-core--echo-labels
+  '(("Analyzing the buffer..." . "Analisi del documento…")
+    ("Analyzing the buffer...done" . "Documento analizzato")
+    ("Guessing..." . "Rilevamento del rientro…")
+    ("Guessing...done" . "Rientro rilevato")
+    ("Nothing to change" . "Nessuna modifica necessaria")
+    ("Indentation variables are now local." . "Il rientro vale per questo documento")
+    ("Using vacuous schema" . "Nessun vincolo di schema XML")
+    ("No document element" . "Manca l’elemento radice del documento XML")
+    ("Mark set" . "Inizio della selezione impostato")
+    ("Auto-saving..." . "Salvataggio automatico…")
+    ("Auto-saving...done" . "Salvataggio automatico completato")
+    ("For information about GNU Emacs and the GNU system, type C-h C-a."
+     . "Premi C-h C-a per informazioni su GNU Emacs e sul sistema GNU."))
+  "Messaggi standard di Emacs mostrati durante il lavoro sul documento.")
+
+(defun gdev-core--echo-italian (text)
+  "Localizza TEXT nella sola area dei messaggi, senza alterare i registri."
+  (when (stringp text)
+    (or (cdr (assoc text gdev-core--echo-labels))
+        (save-match-data
+          (let ((case-fold-search nil))
+            (cond
+             ((string-match "\\`Setting up indent for shell type \\([[:alnum:]+_-]+\\)\\'" text)
+              (concat "Impostazione del rientro per " (match-string 1 text) "…"))
+             ((string-match "\\`Indentation setup for shell type \\([[:alnum:]+_-]+\\)\\'" text)
+              (concat "Rientro impostato per " (match-string 1 text)))
+             ((and (string-suffix-p " for help)" text)
+                   (text-property-any 0 (length text) 'face 'help-key-binding text))
+              (concat (substring text 0 (- (length " for help)"))) " per la guida)"))))))))
+
+(add-hook 'set-message-functions #'gdev-core--echo-italian -80)
+
+;;;; Navigazione nell'aiuto
+
+(defvar help-back-label)
+(defvar help-forward-label)
+
+(with-eval-after-load 'help-mode
+  (when (equal help-back-label "[back]") (setq help-back-label "[Indietro]"))
+  (when (equal help-forward-label "[forward]") (setq help-forward-label "[Avanti]"))
+  (when (equal (button-type-get 'help-back 'help-echo)
+               "mouse-2, RET: go back to previous help buffer")
+    (button-type-put 'help-back 'help-echo "Torna alla pagina precedente"))
+  (when (equal (button-type-get 'help-forward 'help-echo)
+               "mouse-2, RET: move forward to next help buffer")
+    (button-type-put 'help-forward 'help-echo "Vai alla pagina successiva")))
+
+(defun gdev-core--help-window-message (original quit-part window &optional scroll)
+  "Mostra i tasti effettivi per uscire dall'aiuto e scorrere WINDOW.
+Delega a ORIGINAL i messaggi personalizzati e i casi senza istruzioni."
+  (let ((quit
+         (pcase quit-part
+           ((or "Type \\<help-map>\\[help-quit] to delete help window"
+                "Type \\<help-map>\\[help-quit] to quit the help frame")
+            "Premi \\<help-map>\\[help-quit] per chiudere l’aiuto")
+           ("Type \\<help-map>\\[help-quit] to restore previous buffer"
+            "Premi \\<help-map>\\[help-quit] per tornare al documento precedente")
+           ("Type \\[delete-other-windows] to delete the help window"
+            "Premi \\[delete-other-windows] per chiudere l’aiuto")
+           ("Type \\<help-map>\\[help-quit] in help window to delete it"
+            "Nell’aiuto premi \\<help-map>\\[help-quit] per chiuderlo")
+           ((or "Type \\<help-map>\\[help-quit] in help window to restore its previous buffer"
+                "Type \\<help-map>\\[help-quit] in help window to restore previous buffer")
+            "Nell’aiuto premi \\<help-map>\\[help-quit] per tornare al documento precedente"))))
+    (if (not quit)
+        (funcall original quit-part window scroll)
+      (let ((more (and scroll (not (pos-visible-in-window-p
+                                    (with-current-buffer (window-buffer window) (point-max))
+                                    window t)))))
+        (message "%s"
+                 (substitute-command-keys
+                  (concat quit (cond ((not more) ".")
+                                     ((eq scroll 'other) ", \\[scroll-other-window] per scorrere.")
+                                     (t ", \\[scroll-up-command] per scorrere.")))))))))
+
+(advice-add 'help-window-display-message :around #'gdev-core--help-window-message)
+
 ;;;; Documentazione al cursore e riferimenti incrociati (integrati)
 
 (defvar gdev-core--xref-search-program-auto nil

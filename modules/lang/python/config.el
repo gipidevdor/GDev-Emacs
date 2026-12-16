@@ -68,12 +68,13 @@
 
 (require 'gdev-project-types)
 
+(defun gdev-python--marked-p (directory)
+  "Indica se DIRECTORY dichiara un progetto Python."
+  (apply #'gdev-project-file-exists-p directory gdev-python-project-files))
+
 (defun gdev-python--find-root (directory)
   "Trova la prima cartella con un file di progetto sopra DIRECTORY."
-  (locate-dominating-file
-   directory
-   (lambda (candidate)
-     (apply #'gdev-project-file-exists-p candidate gdev-python-project-files))))
+  (locate-dominating-file directory #'gdev-python--marked-p))
 
 (defun gdev-python--project-find (directory)
   "Riconosci una cartella Python DIRECTORY anche senza controllo di versione."
@@ -86,12 +87,7 @@
 
 (defun gdev-python-root (&optional directory)
   "Trova la cartella Python più vicina a DIRECTORY, entro il progetto."
-  (let* ((directory (file-name-as-directory (expand-file-name (or directory default-directory))))
-         (project (gdev-project-root directory))
-         (root (gdev-python--find-root directory)))
-    (if (and root (or (equal project directory) (string-prefix-p project root)))
-        root
-      project)))
+  (gdev-project-language-root (or directory (gdev-default-directory)) #'gdev-python--marked-p))
 
 (defun gdev-python--venv-exists-p (root)
   "Indica se ROOT contiene un ambiente .venv, autorizzato o no."

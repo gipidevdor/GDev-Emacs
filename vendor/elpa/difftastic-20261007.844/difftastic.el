@@ -1,4 +1,6 @@
 ;;; difftastic.el --- Wrapper for difftastic        -*- lexical-binding: t; -*-
+;; GDev 2026-12-15: Posizione facoltativa del primo errore nella navigazione dei blocchi.
+;; Patch di jellelicht, pkryger/difftastic.el fe28c6efc6a6ad5ec7ddbccce747694e4b11ba27.
 ;; GDev 2026-11-19: API e dichiarazioni aggiornate; compatibilità con Emacs 30.1 e compilazione senza avvisi obsoleti.
 
 ;; Copyright (C) 2023 Przemyslaw Kryger
@@ -939,7 +941,9 @@ data."
                               " " (or ,@(cl-remove "Text" languages
                                                    :test #'string=))
                               " parse error" (? "s")
-                              ", exceeded DFT_PARSE_ERROR_LIMIT")
+                              ", exceeded DFT_PARSE_ERROR_LIMIT"
+                              ;; newer difftastic reports first error position
+                              (? ", first at " (1+ digit) ":" (1+ digit)))
                          (seq "exceeded DFT_GRAPH_LIMIT")
                          (seq (1+ digit)
                               (or (seq "." (** 1 2 digit) " " (any "KMGTPE") "iB")

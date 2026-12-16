@@ -89,11 +89,9 @@
     ;; Con bozze e un nome già in uso: una scheda distinta, che si può riconoscere.
     (should (equal (gdev-workspaces--restored-name record '("README.md") drafts)
                    "README.md (bozze)"))
-    ;; Ripetendo il ripristino lo stesso nome torna fuori e la scheda esiste già:
-    ;; chi chiama la trova tra gli spazi aperti e non la ripete.
-    (let ((name (gdev-workspaces--restored-name record '("README.md" "README.md (bozze)") drafts)))
-      (should (equal name "README.md (bozze)"))
-      (should (seq-position '("README.md" "README.md (bozze)") name)))
+    ;; Anche il suffisso può essere già in uso da uno spazio indipendente.
+    (should (equal (gdev-workspaces--restored-name record '("README.md" "README.md (bozze)") drafts)
+                   "README.md (bozze 2)"))
     ;; Senza bozze, o con un nome libero, il nome resta quello salvato.
     (should (equal (gdev-workspaces--restored-name '(:name "README.md" :files ("/p/altro.md"))
                                                     '("README.md") drafts)

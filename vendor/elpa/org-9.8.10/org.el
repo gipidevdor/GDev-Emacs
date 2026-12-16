@@ -1,4 +1,6 @@
 ;;; org.el --- Outline-based notes management and organizer -*- lexical-binding: t; -*-
+;; GDev 2026-12-15. Percorso prima della prima intestazione (Ihor Radchenko,
+;; e83e1722baca) e separatore gestito solo da org-format-outline-path.
 
 ;; Carstens outline-mode for keeping track of everything.
 ;; Copyright (C) 2004-2026 Free Software Foundation, Inc.
@@ -7945,17 +7947,17 @@ If JUST-RETURN-STRING is non-nil, return a string, don't display a message."
 	 res)
     (when current (setq path (append path
 				     (save-excursion
-				       (org-back-to-heading t)
+				       (org-back-to-heading-or-point-min t)
 				       (when (looking-at org-complex-heading-regexp)
 					 (list (match-string 4)))))))
     (setq res
 	  (org-format-outline-path
 	   path
 	   (1- (frame-width))
-	   (and file-or-title bfn (concat (if (and (eq file-or-title 'title) title-prop)
-					      title-prop
-					    (file-name-nondirectory bfn))
-				 separator))
+	   (and file-or-title bfn
+		(if (and (eq file-or-title 'title) title-prop)
+		    title-prop
+		  (file-name-nondirectory bfn)))
 	   separator))
     (add-face-text-property 0 (length res)
 			    `(:height ,(face-attribute 'default :height))

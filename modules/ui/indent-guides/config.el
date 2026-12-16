@@ -17,7 +17,7 @@
 
 (use-package indent-bars
   :ensure t
-  :hook ((c-ts-base-mode python-base-mode yaml-ts-mode json-ts-mode
+  :hook ((c-mode c++-mode c-ts-base-mode python-base-mode yaml-ts-mode json-ts-mode
           js-base-mode typescript-ts-base-mode css-base-mode
           cperl-mode web-mode cmake-ts-mode) . indent-bars-mode)
   :custom

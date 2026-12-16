@@ -3,6 +3,8 @@
 ;; Modificato per GDev-Emacs il 2026-11-15: testi dell’interfaccia in italiano.
 ;; Modificato da GDev-Emacs il 2026-11-15: calcolo della riga di origine o destinazione senza estrarre i prefissi comuni.
 
+;; Modificato per Hit il 2026-12-15: confronti, riepiloghi e stati dei file in italiano.
+
 ;; Copyright (C) 2008-2026 The Magit Project Contributors
 
 ;; Author: Jonas Bernoulli <emacs.magit@jonas.bernoulli.dev>
@@ -435,10 +437,10 @@ use the same functions for both hooks."
                  #'magit-highlight-bracket-keywords))
 
 (defcustom magit-revision-headers-format "\
-Author:     %aN <%aE>
-AuthorDate: %ad
-Commit:     %cN <%cE>
-CommitDate: %cd
+Autore:     %aN <%aE>
+Creato:     %ai
+Commit di:  %cN <%cE>
+Registrato: %ci
 "
   "Format string used to insert headers in revision buffers.
 
@@ -541,9 +543,9 @@ image, accordingly.  Either the car or the cdr may be `nil'."
           (const :tag "Show committer gravatar" committer)
           (cons  :tag "Show gravatars using custom regexps"
                  (choice (const  :tag "No author image" nil)
-                         (regexp :tag "Author regexp"    "^Author:     "))
+                         (regexp :tag "Author regexp"    "^\\(?:Autore:     \\|Author:     \\)"))
                  (choice (const  :tag "No committer image" nil)
-                         (regexp :tag "Committer regexp" "^Commit:     ")))))
+                         (regexp :tag "Committer regexp" "^\\(?:Commit di:  \\|Commit:     \\)")))))
 
 (defcustom magit-revision-fill-summary-line nil
   "Whether to fill excessively long summary lines.
@@ -1080,22 +1082,22 @@ and `:slant'."
 ;;;; Prefix Commands
 
 (transient-define-group magit-diff-infix-arguments
-  ["Limit arguments"
+  ["Filtri"
    (magit:--)
    (magit-diff:--ignore-submodules)
-   ("-b" "Ignore whitespace changes"  ("-b" "--ignore-space-change"))
-   ("-w" "Ignore all whitespace"      ("-w" "--ignore-all-space"))
-   ("-D" "Omit preimage for deletes"  ("-D" "--irreversible-delete")
+   ("-b" "Ignora variazioni degli spazi"  ("-b" "--ignore-space-change"))
+   ("-w" "Ignora tutti gli spazi"      ("-w" "--ignore-all-space"))
+   ("-D" "Ometti il testo eliminato"  ("-D" "--irreversible-delete")
     :level 5)]
-  ["Context arguments"
+  ["Contesto"
    (magit-diff:-U)
-   ("-W" "Show surrounding functions" ("-W" "--function-context"))]
-  ["Tune arguments"
+   ("-W" "Mostra le funzioni complete" ("-W" "--function-context"))]
+  ["Confronto"
    (magit-diff:--diff-algorithm)
    (magit-diff:--diff-merges)
    (magit-diff:-M)
    (magit-diff:-C               :level 5)
-   ("-H" "Detect copies if source unmodified" "--find-copies-harder" :level 5)
+   ("-H" "Cerca copie anche da file invariati" "--find-copies-harder" :level 5)
    (magit-diff:-R               :level 5)
    (magit-diff:--color-moved    :level 5)
    (magit-diff:--color-moved-ws :level 5)
@@ -1126,19 +1128,19 @@ and `:slant'."
   :class 'magit-diff-refresh-prefix
   'magit-diff-infix-arguments
   [["Aggiorna"
-    ("g" "buffer"                   magit-diff-refresh)
-    ("s" "buffer and set defaults"  transient-set-and-exit)
-    ("w" "buffer and save defaults" transient-save-and-exit)]
+    ("g" "Vista corrente"                   magit-diff-refresh)
+    ("s" "Usa come predefiniti"  transient-set-and-exit)
+    ("w" "Salva come predefiniti" transient-save-and-exit)]
    ["Attiva o disattiva"
-    ("t" "hunk refinement"          magit-diff-toggle-refine-hunk)
-    ("T" "hunk fontification"       magit-diff-toggle-fontify-hunk)
-    ("F" "file filter"              magit-diff-toggle-file-filter)
-    ("b" "buffer lock"              magit-toggle-buffer-lock
+    ("t" "Differenze nelle righe"          magit-diff-toggle-refine-hunk)
+    ("T" "Colorazione del codice"       magit-diff-toggle-fontify-hunk)
+    ("F" "Filtro dei file"              magit-diff-toggle-file-filter)
+    ("b" "Blocco della vista"              magit-toggle-buffer-lock
      :if-mode (magit-diff-mode magit-revision-mode magit-stash-mode))]
    [:if-mode magit-diff-mode
-    :description "Azioni sul ramo"
-    ("r" "switch range type"        magit-diff-switch-range-type)
-    ("f" "flip revisions"           magit-diff-flip-revs)]]
+    :description "Intervallo"
+    ("r" "Cambia tipo di intervallo"        magit-diff-switch-range-type)
+    ("f" "Scambia le revisioni"           magit-diff-flip-revs)]]
   (interactive)
   (when (derived-mode-p 'magit-merge-preview-mode)
     (user-error "Impossibile usare %s in %s" this-command major-mode))
@@ -1194,8 +1196,8 @@ and `:slant'."
       (let ((input (read-from-minibuffer prompt initial-input nil nil history)))
         (if (string-match-p "\\`[0-9]+%?\\'" input)
             (throw 'valid input)
-	  (message "Please enter a percentage ending in %%, %s"
-                   "or a fraction, omitting the implied leading \"0.\"")
+	  (message "Inserisci una percentuale con il simbolo %% %s"
+                   "oppure i decimali senza lo zero e il punto iniziali")
 	  (sit-for 1))))))
 
 (transient-define-argument magit-diff:--diff-algorithm ()
@@ -1208,11 +1210,11 @@ and `:slant'."
 
 (defun magit-diff-select-algorithm (&rest _ignore)
   (magit-read-char-case nil t
-    (?u "[u]nspecified" nil)
-    (?d "[d]efault"     "default")
-    (?m "[m]inimal"     "minimal")
-    (?p "[p]atience"    "patience")
-    (?h "[h]istogram"   "histogram")))
+    (?u "[u] non specificato" nil)
+    (?d "[d] predefinito"     "default")
+    (?m "[m] minimo"     "minimal")
+    (?p "[p] patience"    "patience")
+    (?h "[h] istogramma"   "histogram")))
 
 (transient-define-argument magit-diff:--diff-merges ()
   :description "Differenze delle unioni"
@@ -1224,11 +1226,11 @@ and `:slant'."
 
 (defun magit-diff-select-merges (&rest _ignore)
   (magit-read-char-case nil t
-    (?u "[u]nspecified"    nil)
-    (?o "[o]ff"            "off")
-    (?f "[f]irst-parent"   "first-parent")
-    (?c "[c]ombined"       "combined")
-    (?d "[d]ense-combined" "dense-combined")))
+    (?u "[u] non specificato"    nil)
+    (?o "[o] disattivato"            "off")
+    (?f "[f] primo genitore"   "first-parent")
+    (?c "[c] combinato"       "combined")
+    (?d "[d] combinato compatto" "dense-combined")))
 
 (transient-define-argument magit-diff:--ignore-submodules ()
   :description "Ignora i sottomoduli"
@@ -1238,11 +1240,11 @@ and `:slant'."
   :reader #'magit-diff-select-ignore-submodules)
 
 (defun magit-diff-select-ignore-submodules (&rest _ignored)
-  (magit-read-char-case "Ignore submodules " t
-    (?n "[n]one"      "none")
-    (?u "[u]ntracked" "untracked")
-    (?d "[d]irty"     "dirty")
-    (?a "[a]ll"       "all")))
+  (magit-read-char-case "Ignora sottomoduli " t
+    (?n "[n] nessuno"      "none")
+    (?u "[u] file non tracciati" "untracked")
+    (?d "[d] modifiche locali"     "dirty")
+    (?a "[a] tutti"       "all")))
 
 (transient-define-argument magit-diff:--color-moved ()
   :description "Evidenzia le righe spostate"
@@ -1252,12 +1254,12 @@ and `:slant'."
   :reader #'magit-diff-select-color-moved-mode)
 
 (defun magit-diff-select-color-moved-mode (&rest _ignore)
-  (magit-read-char-case "Color moved " t
-    (?d "[d]efault" "default")
-    (?p "[p]lain"   "plain")
-    (?b "[b]locks"  "blocks")
-    (?z "[z]ebra"   "zebra")
-    (?Z "[Z] dimmed-zebra" "dimmed-zebra")))
+  (magit-read-char-case "Righe spostate " t
+    (?d "[d] predefinito" "default")
+    (?p "[p] semplice"   "plain")
+    (?b "[b] blocchi"  "blocks")
+    (?z "[z] alternati"   "zebra")
+    (?Z "[Z] alternati attenuati" "dimmed-zebra")))
 
 (transient-define-argument magit-diff:--color-moved-ws ()
   :description "Gestione degli spazi per le righe spostate"
@@ -1267,12 +1269,12 @@ and `:slant'."
   :reader #'magit-diff-select-color-moved-ws-mode)
 
 (defun magit-diff-select-color-moved-ws-mode (&rest _ignore)
-  (magit-read-char-case "Ignore whitespace " t
-    (?i "[i]ndentation"  "allow-indentation-change")
-    (?e "[e]nd of line"  "ignore-space-at-eol")
-    (?s "[s]pace change" "ignore-space-change")
-    (?a "[a]ll space"    "ignore-all-space")
-    (?n "[n]o"           "no")))
+  (magit-read-char-case "Ignora spazi " t
+    (?i "[i] rientro"  "allow-indentation-change")
+    (?e "[e] fine riga"  "ignore-space-at-eol")
+    (?s "[s] variazioni" "ignore-space-change")
+    (?a "[a] tutti"    "ignore-all-space")
+    (?n "[n] nessuno"           "no")))
 
 (transient-define-argument magit-diff:-R ()
   :description "Scambia i lati"
@@ -1476,7 +1478,7 @@ line of the region as the two sides of the range.  With a prefix
 argument, instead of diffing the revisions, choose a revision to
 view changes along, starting at the common ancestor of both
 revisions (i.e., use a \"...\" range)."
-  (interactive (cons (magit-diff-read-range-or-commit "Diff for range"
+  (interactive (cons (magit-diff-read-range-or-commit "Confronta intervallo"
                                                       nil current-prefix-arg)
                      (magit-diff-arguments)))
   (magit-diff-setup-buffer rev-or-range nil args files 'committed))
@@ -1488,7 +1490,7 @@ With a prefix argument show changes between the working tree and
 a commit read from the minibuffer."
   (interactive
     (cons (and current-prefix-arg
-               (magit-read-branch-or-commit "Diff working tree and commit"))
+               (magit-read-branch-or-commit "Confronta l’albero di lavoro con il commit"))
           (magit-diff-arguments)))
   (magit-diff-setup-buffer (or rev "HEAD") nil args files 'committed))
 
@@ -1499,7 +1501,7 @@ With a prefix argument show changes between the index and
 a commit read from the minibuffer."
   (interactive
     (cons (and current-prefix-arg
-               (magit-read-branch-or-commit "Diff index and commit"))
+               (magit-read-branch-or-commit "Confronta l’indice con il commit"))
           (magit-diff-arguments)))
   (magit-diff-setup-buffer rev "--cached" args files 'staged))
 
@@ -1514,7 +1516,7 @@ a commit read from the minibuffer."
   "Show changes that are being merged."
   (interactive (magit-diff-arguments))
   (unless (magit-merge-in-progress-p)
-    (user-error "No merge is in progress"))
+    (user-error "Nessuna unione in corso"))
   (magit-diff-setup-buffer (magit--merge-range) nil args files 'committed))
 
 ;;;###autoload
@@ -1525,7 +1527,7 @@ showing just the new changes or all the changes that will
 be committed."
   (interactive)
   (unless (magit-commit-message-buffer)
-    (user-error "No commit in progress"))
+    (user-error "Nessun commit in corso"))
   (magit-commit-diff--show))
 
 ;;;###autoload
@@ -1562,8 +1564,8 @@ When the buffer visits a file, then show the differences between
 ;;;###autoload
 (defun magit-diff-paths (a b)
   "Show changes between any two files on disk."
-  (interactive (list (read-file-name "First file: " nil nil t)
-                     (read-file-name "Second file: " nil nil t)))
+  (interactive (list (read-file-name "Primo file: " nil nil t)
+                     (read-file-name "Secondo file: " nil nil t)))
   (magit-diff-setup-buffer nil "--no-index" nil
                            (list (magit-convert-filename-for-git
                                   (expand-file-name a))
@@ -1603,7 +1605,7 @@ the trade-offs."
                               (magit-branch-or-commit-at-point)))
                  (`(,args ,files) (magit-show-commit--arguments)))
       (list (or (and (not current-prefix-arg) atpoint)
-                (magit-read-branch-or-commit "Show commit" atpoint))
+                (magit-read-branch-or-commit "Mostra commit" atpoint))
             args
             files
             (and mcommit
@@ -1616,7 +1618,7 @@ the trade-offs."
         (setq default-directory
               (expand-file-name (file-name-as-directory module))))
       (unless (magit-commit-oid rev t)
-        (user-error "%s cannot be dereferenced as a commit" rev))
+        (user-error "%s non identifica un commit" rev))
       (when file
         (save-buffer))
       (let ((buf (magit-revision-setup-buffer rev args files)))
@@ -1633,14 +1635,14 @@ the trade-offs."
     (let* ((files (magit-removed-files))
            (default (magit-file-relative-name))
            (default (and default (member default files) default)))
-      (list (magit-completing-read "Show commit removing file: "
+      (list (magit-completing-read "Mostra il commit che ha eliminato il file: "
                                    files nil nil nil nil default)
             (car (magit-show-commit--arguments)))))
   (if-let ((rev (magit-with-toplevel
                   (magit-git-string "log" "--format=%H" "--diff-filter=D"
                                     "--full-history" "-n" "1" "--" file))))
       (magit-show-commit rev args)
-    (error "%s has not been removed" file)))
+    (error "%s non è stato eliminato" file)))
 
 (defun magit-diff--locate-file-position (file line column &optional parent)
   (and-let*
@@ -1702,7 +1704,7 @@ Change \"revA..revB\" to \"revA...revB\", or vice versa."
                   "..")
                 t t magit-buffer-diff-range 2))
          (magit-refresh))
-        ((user-error "No range to change"))))
+        ((user-error "Nessun intervallo da modificare"))))
 
 (defun magit-diff-flip-revs ()
   "Swap revisions in diff range.
@@ -1716,7 +1718,7 @@ Change \"revA..revB\" to \"revB..revA\"."
                        (match-str 2 magit-buffer-diff-range)
                        (match-str 1 magit-buffer-diff-range)))
          (magit-refresh))
-        ((user-error "No range to swap"))))
+        ((user-error "Nessun intervallo da invertire"))))
 
 (defun magit-diff-toggle-file-filter ()
   "Toggle the file restriction of the current buffer's diffs.
@@ -1738,10 +1740,10 @@ instead."
                        'magit-reflog-mode)
        (if-let ((buffer (magit-get-mode-buffer 'magit-revision-mode)))
            (with-current-buffer buffer (toggle))
-         (message "No revision buffer")))
+         (message "Nessuna revisione aperta")))
       ((local-variable-p 'magit-buffer-diff-files)
        (toggle))
-      ((user-error "Cannot toggle file filter in this buffer")))))
+      ((user-error "Filtro dei file non disponibile in questa vista")))))
 
 (defun magit-diff-less-context (&optional count)
   "Decrease the context for diff hunks by COUNT lines."
@@ -1760,7 +1762,7 @@ instead."
 
 (defun magit-diff-set-context (fn)
   (when (derived-mode-p 'magit-merge-preview-mode)
-    (user-error "Cannot use %s in %s" this-command major-mode))
+    (user-error "Impossibile usare %s in %s" this-command major-mode))
   (let* ((def (if-let ((context (magit-get "diff.context")))
                   (string-to-number context)
                 3))
@@ -1947,7 +1949,7 @@ file, even if the diff is about a committed change.  DISPLAY controls
 how the buffer is displayed.  If nil display in the same window, if
 t display in another window, or if a function, use that to display."
   (let ((file (or (magit-diff--file)
-                  (user-error "Cannot determine file to visit"))))
+                  (user-error "Impossibile individuare il file da aprire"))))
     (if (file-accessible-directory-p file)
         (magit-diff-visit-directory file display)
       (pcase-let ((`(,buf ,pos)
@@ -2218,7 +2220,7 @@ commit or stash at point, then prompt for a commit."
        (with-slots (action-type target)
            (git-rebase-current-line)
          (if (not (eq action-type 'commit))
-             (user-error "No commit on this line")
+             (user-error "Nessun commit su questa riga")
            (setq rev target)
            (setq cmd #'magit-show-commit)
            (setq buf (magit-get-mode-buffer 'magit-revision-mode)))))
@@ -2313,13 +2315,13 @@ like 'magit-jump-to-diffstat-or-diff'."
     (magit-jump-to-diffstat-or-diff)))
 
 (magit-define-section-jumper magit-jump-to-revision-headers
-  "Headings" headers nil magit-insert-revision-headers)
+  "Intestazioni" headers nil magit-insert-revision-headers)
 
 (magit-define-section-jumper magit-jump-to-revision-message
-  "Message" commit-message nil magit-insert-revision-message)
+  "Messaggio" commit-message nil magit-insert-revision-message)
 
 (magit-define-section-jumper magit-jump-to-revision-notes
-  "Notes" notes nil magit-insert-revision-notes)
+  "Note" notes nil magit-insert-revision-notes)
 
 (transient-define-suffix magit-jump-to-revision-diffstat (&optional expand)
   :description "Riepilogo delle differenze"
@@ -2373,7 +2375,7 @@ section or a child thereof."
      (when expand
        (with-local-quit (magit-section-show section))
        (recenter 0)))
-    ((user-error "No diffstat in this buffer"))))
+    ((user-error "Nessun riepilogo delle differenze in questa vista"))))
 
 ;;; Diff Mode
 
@@ -2433,16 +2435,16 @@ Per preparare o applicare modifiche, vedi le sezioni Info
   "Refresh the current `magit-diff-mode' buffer."
   (magit-set-header-line-format
    (if (equal magit-buffer-diff-typearg "--no-index")
-       (apply #'format "Differences between %s and %s" magit-buffer-diff-files)
+       (apply #'format "Differenze tra %s e %s" magit-buffer-diff-files)
      (concat (cond (magit-buffer-diff-range
                     (cond-let
                       ((string-match-p "\\(\\.\\.\\|\\^-\\)"
                                        magit-buffer-diff-range)
-                       (format "Changes in %s" magit-buffer-diff-range))
-                      [[msg "Changes from %s to %s"]
+                       (format "Modifiche in %s" magit-buffer-diff-range))
+                      [[msg "%s → %s"]
                        [end (if (equal magit-buffer-diff-typearg "--cached")
-                                "index"
-                              "working tree")]]
+                                "Indice"
+                              "Albero di lavoro")]]
                       ((member "-R" magit-buffer-diff-args)
                        (format msg end magit-buffer-diff-range))
                       ((format msg magit-buffer-diff-range end))))
@@ -2450,13 +2452,10 @@ Per preparare o applicare modifiche, vedi le sezioni Info
                     "Modifiche nell’indice")
                    ((and (magit-repository-local-get 'this-commit-command)
                          (not (magit-anything-staged-p)))
-                    "Uncommitting changes")
+                    "Modifiche da annullamento del commit")
                    ("Modifiche locali"))
-             (pcase (length magit-buffer-diff-files)
-               (0)
-               (1 (concat " in file " (car magit-buffer-diff-files)))
-               (_ (concat " in files "
-                          (string-join magit-buffer-diff-files ", ")))))))
+             (when magit-buffer-diff-files
+               (concat " · " (string-join magit-buffer-diff-files ", "))))))
   (setq magit-buffer-diff-range-oids
         (and magit-buffer-diff-range
              (magit-hash-range magit-buffer-diff-range)))
@@ -2673,10 +2672,27 @@ Primary key fingerprint: \\|\
          (set-marker end nil)
          (insert "\n"))))))
 
+(defun magit-diff--stat-heading (line)
+  "Descrivi LINE in italiano solo per il riepilogo standard di Git."
+  (save-match-data
+    (if (string-match
+         (concat "^\\([0-9]+\\) +files? changed"
+                 "\\(?:, +\\([0-9]+\\) +insertions?([+])\\)?"
+                 "\\(?:, +\\([0-9]+\\) +deletions?(-)\\)?\n$")
+         line)
+        (let ((files (match-string 1 line))
+              (added (match-string 2 line))
+              (removed (match-string 3 line)))
+          (concat files (if (equal files "1") " file modificato" " file modificati")
+                  (and added (concat " · +" added))
+                  (and removed (concat " · −" removed))
+                  "\n"))
+      line)))
+
 (defun magit-diff-wash-diffstat ()
   (let (heading (beg (point)))
     (when (re-search-forward "^ ?\\([0-9]+ +files? change[^\n]*\n\\)" nil t)
-      (setq heading (match-str 1))
+      (setq heading (magit-diff--stat-heading (match-str 1)))
       (magit-delete-match)
       (goto-char beg)
       (magit-insert-section (diffstat)
@@ -2729,14 +2745,14 @@ Primary key fingerprint: \\|\
                     (not (member "--cached" args)))
          (magit-insert-section (file file)
            (insert (propertize
-                    (format "unmerged   %s%s" file
+                    (concat (magit-diff--file-status "unmerged") file
                             (pcase (cddr (car (magit-file-status file)))
-                              ('(?D ?D) " (both deleted)")
-                              ('(?D ?U) " (deleted by us)")
-                              ('(?U ?D) " (deleted by them)")
-                              ('(?A ?A) " (both added)")
-                              ('(?A ?U) " (added by us)")
-                              ('(?U ?A) " (added by them)")
+                              ('(?D ?D) " (eliminato da entrambi)")
+                              ('(?D ?U) " (eliminato da noi)")
+                              ('(?U ?D) " (eliminato da loro)")
+                              ('(?A ?A) " (aggiunto da entrambi)")
+                              ('(?A ?U) " (aggiunto da noi)")
+                              ('(?U ?A) " (aggiunto da loro)")
                               ('(?U ?U) "")))
                     'font-lock-face 'magit-diff-file-heading))
            (insert ?\n))))
@@ -2822,7 +2838,7 @@ Primary key fingerprint: \\|\
             (setq binary t))
            ;; TODO Use all combined diff extended headers.
            ((looking-at "mode .+\n"))
-           ((error "BUG: Unknown extended header: %S"
+           ((error "Intestazione estesa sconosciuta: %S"
                    (magit--eol-substring))))
          ;; These headers are treated as some sort of special hunk.
          (unless (or (string-prefix-p "old mode" (match-str 0))
@@ -2866,10 +2882,17 @@ Primary key fingerprint: \\|\
     (magit-insert-heading
       (magit-format-file 'diff file 'magit-diff-file-heading status
                          (and (not (equal orig file)) orig))
-      (cond ((and binary long-status)
-             (format " (%s, binary)" long-status))
-            ((or binary long-status)
-             (format " (%s)" (if binary "binary" long-status))))
+      (when (or binary long-status)
+        (let ((detail (pcase long-status
+                        ("added in remote" "aggiunto sul remoto")
+                        ("added in both" "aggiunto da entrambi")
+                        ("added in local" "aggiunto in locale")
+                        ("removed in both" "eliminato da entrambi")
+                        ("changed in both" "modificato da entrambi")
+                        ("removed in local" "eliminato in locale")
+                        ("removed in remote" "eliminato sul remoto")
+                        (_ long-status))))
+          (concat " (" detail (and detail binary ", ") (and binary "binario") ")")))
       "\n")
     (when modes
       (magit-insert-section (hunk '(chmod))
@@ -2882,9 +2905,26 @@ Primary key fingerprint: \\|\
 (defun magit-format-file (kind file face &optional status orig)
   (funcall magit-format-file-function kind file face status orig))
 
+(defun magit-diff--file-status (status)
+  "Etichetta di STATUS per i formati integrati, senza alterare i dati Git."
+  (if status
+      (format "%-12s"
+              (pcase status
+                ((or "modified" "changed") "modificato")
+                ((or "deleted" "removed") "eliminato")
+                ("new file" "nuovo")
+                ("renamed" "rinominato")
+                ("copied" "copiato")
+                ("unmerged" "conflitto")
+                ("resolved" "risolto")
+                ("merged" "integrato")
+                ("submodule" "sottomodulo")
+                (_ status)))
+    ""))
+
 (defun magit-format-file-default (_kind file face &optional status orig)
   "Show only the Git status and the filename."
-  (propertize (concat (and status (format "%-11s" status))
+  (propertize (concat (magit-diff--file-status status)
                       (if orig (format "%s -> %s" orig file) file))
               'font-lock-face face))
 
@@ -2917,13 +2957,20 @@ function errors."
                  (symbol-function dir-is-submodule))))
       (if orig
           (format (magit--propertize-face "%s%s %s -> %s %s" face)
-                  (if status (format "%-11s" status) "")
+                  (magit-diff--file-status status)
                   (icon orig) orig
                   (icon file) file)
         (format (magit--propertize-face "%s%s %s" face)
-                (if status (format "%-11s" status) "")
+                (magit-diff--file-status status)
                 (icon file)
                 file)))))
+
+(defun magit-diff--module-content (modified untracked)
+  "Descrivi i file del sottomodulo secondo MODIFIED e UNTRACKED."
+  (cond ((and modified untracked) "file modificati e non tracciati")
+        (modified "file modificati")
+        (untracked "file non tracciati")
+        (t "contenuto")))
 
 (defun magit-diff-wash-submodule ()
   ;; See `show_submodule_summary' in submodule.c and "this" commit.
@@ -2951,15 +2998,11 @@ function errors."
                (magit-format-file 'module module 'magit-diff-file-heading
                                   "modified")
                " ("
-               (cond (rewind "rewind")
-                     ((string-search "..." range) "non-ff")
-                     ("new commits"))
+               (cond (rewind "ripristino")
+                     ((string-search "..." range) "cronologie divergenti")
+                     ("nuovi commit"))
                (and (or modified untracked)
-                    (concat ", "
-                            (and modified "modified")
-                            (and modified untracked " and ")
-                            (and untracked "untracked")
-                            " content"))
+                    (concat ", " (magit-diff--module-content modified untracked)))
                ")")
              (magit-insert-section-body
                (let ((default-directory
@@ -2976,17 +3019,20 @@ function errors."
              (magit-insert-heading
                (magit-format-file 'module module 'magit-diff-file-heading
                                   "submodule")
-               " (" msg ")"))))
+               " (" (pcase msg
+                      ("new submodule" "nuovo sottomodulo")
+                      ("submodule deleted" "sottomodulo eliminato")
+                      ("commits not present" "commit mancanti")
+                      ("not initialized" "non inizializzato")
+                      (_ msg)) ")"))))
         (t
          (magit-insert-section (module module)
            (magit-insert-heading
              (magit-format-file 'module module 'magit-diff-file-heading
                                 "modified")
              " ("
-             (and modified "modified")
-             (and modified untracked " and ")
-             (and untracked "untracked")
-             " content)")))))))
+             (magit-diff--module-content modified untracked)
+             ")")))))))
 
 (defun magit-diff-wash-hunk ()
   (when (looking-at "^@\\{2,\\} \\(.+?\\) @\\{2,\\}\\(?: \\(.*\\)\\)?")
@@ -3076,11 +3122,8 @@ Per preparare o applicare modifiche, vedi le sezioni Info
   (magit-set-header-line-format
    (concat (magit-object-type magit-buffer-revision)
            " "  magit-buffer-revision
-           (pcase (length magit-buffer-diff-files)
-             (0)
-             (1 (concat " limited to file " (car magit-buffer-diff-files)))
-             (_ (concat " limited to files "
-                        (string-join magit-buffer-diff-files ", "))))))
+           (when magit-buffer-diff-files
+             (concat " · " (string-join magit-buffer-diff-files ", ")))))
   (magit-insert-section (commitbuf)
     (magit-run-section-hook 'magit-revision-sections-hook)))
 
@@ -3118,7 +3161,7 @@ or a ref which is not a branch, then it inserts nothing."
         (forward-line 3)
         (delete-region beg (point)))
       (looking-at "^tagger \\([^<]+\\) <\\([^>]+\\)")
-      (let ((heading (format "Tagger: %s <%s>"
+      (let ((heading (format "Autore del tag: %s <%s>"
                              (match-str 1)
                              (match-str 2))))
         (magit-delete-line)
@@ -3290,16 +3333,16 @@ or a ref which is not a branch, then it inserts nothing."
             (let ((line (magit-rev-format "%h %s" parent)))
               (string-match "^\\([^ ]+\\) \\(.*\\)" line)
               (magit-bind-match-strings (hash msg) line
-                (insert "Parent:     ")
+                (insert "Genitore:   ")
                 (insert (propertize hash 'font-lock-face 'magit-hash))
                 (insert " " msg "\n"))))))
       (when (magit-revision-insert-related-refs-display-p 'merged)
         (magit--insert-related-refs
-         magit-buffer-revision "--merged" "Merged"
+         magit-buffer-revision "--merged" "Integrati"
          (eq magit-revision-insert-related-refs 'all)))
       (when (magit-revision-insert-related-refs-display-p 'contained)
         (magit--insert-related-refs
-         magit-buffer-revision "--contains" "Contained"
+         magit-buffer-revision "--contains" "Nei rami"
          (memq magit-revision-insert-related-refs '(all mixed))))
       (when-let ((_(magit-revision-insert-related-refs-display-p 'follows))
                  (follows (magit-get-current-tag magit-buffer-revision t)))
@@ -3307,7 +3350,7 @@ or a ref which is not a branch, then it inserts nothing."
               (cnt (cadr follows)))
           (magit-insert-section (tag tag)
             (insert
-             (format "Follows:    %s (%s)\n"
+             (format "Segue:      %s (%s)\n"
                      (propertize tag 'font-lock-face 'magit-tag)
                      (propertize (number-to-string cnt)
                                  'font-lock-face 'magit-branch-local))))))
@@ -3316,7 +3359,7 @@ or a ref which is not a branch, then it inserts nothing."
         (let ((tag (car  precedes))
               (cnt (cadr precedes)))
           (magit-insert-section (tag tag)
-            (insert (format "Precedes:   %s (%s)\n"
+            (insert (format "Precede:    %s (%s)\n"
                             (propertize tag 'font-lock-face 'magit-tag)
                             (propertize (number-to-string cnt)
                                         'font-lock-face 'magit-tag))))))
@@ -3350,9 +3393,9 @@ Refer to user option `magit-revision-insert-related-refs-display-alist'."
     (require 'gravatar)
     (pcase-let ((`(,author . ,committer)
                  (pcase magit-revision-show-gravatars
-                   ('t '("^Author:     " . "^Commit:     "))
-                   ('author '("^Author:     " . nil))
-                   ('committer '(nil . "^Commit:     "))
+                   ('t '("^\\(?:Autore:     \\|Author:     \\)" . "^\\(?:Commit di:  \\|Commit:     \\)"))
+                   ('author '("^\\(?:Autore:     \\|Author:     \\)" . nil))
+                   ('committer '(nil . "^\\(?:Commit di:  \\|Commit:     \\)"))
                    (_ magit-revision-show-gravatars))))
       (when-let ((email (and author (magit-rev-format "%aE" rev))))
         (magit-insert-revision-gravatar beg rev email author))
@@ -3427,7 +3470,7 @@ Refer to user option `magit-revision-insert-related-refs-display-alist'."
 (defun magit-merge-preview-refresh-buffer ()
   (let* ((branch (magit-get-current-branch))
          (head (or branch (magit-rev-verify "HEAD"))))
-    (magit-set-header-line-format (format "Preview merge of %s into %s"
+    (magit-set-header-line-format (format "Anteprima dell’unione di %s in %s"
                                           magit-buffer-revision
                                           (or branch "HEAD")))
     (magit-insert-section (diffbuf)
@@ -3920,7 +3963,7 @@ actually a `diff' but a `diffstat' section."
 (defun magit-diff--get-hunk-text (hunk from)
   (pcase-let* (((eieio start end from-range to-range) hunk)
                (`(,line ,lines) (if from from-range to-range)))
-    (with-demoted-errors "Error getting hunk text: %S"
+    (with-demoted-errors "Errore durante la lettura del blocco: %S"
       (list (string-trim-right
              (diff-hunk-text (buffer-substring-no-properties start end)
                              (not from) nil))

@@ -50,6 +50,28 @@
 
 ;;;; SLY
 
+(declare-function sly-current-connection "sly" ())
+(declare-function sly-complete-symbol "sly-completion" ())
+
+(defun gdev-cl--complete-symbol ()
+  "Interroga SLY solo se il documento ha una connessione attiva."
+  (when (and (bound-and-true-p sly-mode)
+             (process-live-p (sly-current-connection)))
+    (sly-complete-symbol)))
+
+(defun gdev-cl--setup-completion ()
+  "Conserva i completamenti locali quando SLY non è connesso."
+  ;; SLY sostituisce la lista locale anche prima di avviare un Lisp.
+  ;; Mantieni i nomi di file e l’ordine delle fonti personalizzate.
+  (when (and (derived-mode-p 'lisp-mode)
+             (memq #'sly-complete-symbol completion-at-point-functions))
+    (setq-local completion-at-point-functions
+                (cl-substitute #'gdev-cl--complete-symbol #'sly-complete-symbol
+                               completion-at-point-functions))
+    (unless (memq t completion-at-point-functions)
+      (setq-local completion-at-point-functions
+                  (append completion-at-point-functions '(t))))))
+
 (use-package sly
   :ensure t
   :commands (sly sly-connected-p sly-eval-defun sly-eval-region sly-hyperspec-lookup)
@@ -64,6 +86,7 @@
   ;; Completamento con corfu come in ogni altro buffer, non con il menu a
   ;; comparsa (popup) di SLY.
   (sly-symbol-completion-mode -1)
+  (add-hook 'sly-mode-hook #'gdev-cl--setup-completion 90)
   ;; HyperSpec locale (offline) quando è installato il sistema "clhs" di
   ;; Quicklisp, che lo script di preparazione (bootstrap) aggiunge; si legge
   ;; dentro Emacs con eww.
@@ -77,8 +100,8 @@
 
 ;; I moduli aggiuntivi (contrib) si registrano da soli in SLY, una volta
 ;; installati.
-(use-package sly-asdf :ensure t)        ; carica e testa i sistemi ASDF
-(use-package sly-quicklisp :ensure t)   ; carica librerie con Quicklisp dal REPL
+(use-package sly-asdf :ensure t :commands sly-asdf-load-system)
+(use-package sly-quicklisp :ensure t :commands sly-quickload)
 (use-package sly-macrostep :ensure t)   ; macrostep per Common Lisp
 
 (use-package macrostep

@@ -1,5 +1,8 @@
 ;;; magit-submodule.el --- Submodule support for Magit  -*- lexical-binding:t -*-
 
+;; GDev-Emacs, 2026-12-15. Rispetta il remoto di invio configurato per ogni sottomodulo.
+;; https://github.com/magit/magit/commit/07f637e1b474a263b57a1c628e5973ef7ff7db9d
+
 ;; Modificato da GDev-Emacs il 2026-11-15: interfaccia, messaggi e guide di Hit in italiano.
 
 ;; Copyright (C) 2008-2026 The Magit Project Contributors
@@ -175,13 +178,13 @@ and also setting this variable to t will lead to tears."
   :man-page "git-submodule"
   ["Opzioni"
    ("-f" "Forza"            ("-f" "--force"))
-   ("-r" "Recursive"        "--recursive")
-   ("-N" "Do not fetch"     ("-N" "--no-fetch"))
-   ("-C" "Checkout tip"     "--checkout")
-   ("-R" "Rebase onto tip"  "--rebase")
-   ("-M" "Merge tip"        "--merge")
-   ("-U" "Use upstream tip" "--remote")]
-  ["One module actions"
+   ("-r" "Ricorsivo"        "--recursive")
+   ("-N" "Non scaricare"     ("-N" "--no-fetch"))
+   ("-C" "Passa all’ultimo commit"     "--checkout")
+   ("-R" "Riallinea sull’ultimo commit"  "--rebase")
+   ("-M" "Unisci l’ultimo commit"        "--merge")
+   ("-U" "Usa l’ultimo commit del ramo di riferimento" "--remote")]
+  ["Un sottomodulo"
    ("a" magit-submodule-add)
    ("r" magit-submodule-register)
    ("p" magit-submodule-populate)
@@ -189,9 +192,9 @@ and also setting this variable to t will lead to tears."
    ("s" magit-submodule-synchronize)
    ("d" magit-submodule-unpopulate)
    ("k" "Rimuovi" magit-submodule-remove)]
-  ["Populated modules actions"
-   ("l" "List modules"  magit-list-submodules)
-   ("f" "Fetch modules" magit-fetch-modules)])
+  ["Sottomoduli inizializzati"
+   ("l" "Elenca i sottomoduli"  magit-list-submodules)
+   ("f" "Scarica gli aggiornamenti" magit-fetch-modules)])
 
 (defun magit-submodule-arguments (&rest filters)
   (seq-filter (##and (member % filters) %)
@@ -225,7 +228,7 @@ the superproject.  If it is nil, then the path is determined
 based on the URL.  Optional NAME is the name of the module.  If
 it is nil, then PATH also becomes the name."
   :class 'magit--git-submodule-suffix
-  :description "Add            git submodule add [--force]"
+  :description "Aggiungi       git submodule add [--force]"
   (interactive
     (magit-with-toplevel
       (let* ((url (magit-read-string-ns "Add submodule (remote url)"))
@@ -286,7 +289,7 @@ single module from the user."
   ;; super-projects $GIT_DIR/config file, the purpose of which is to
   ;; allow users to change such values before actually initializing
   ;; the modules.
-  :description "Register       git submodule init"
+  :description "Registra       git submodule init"
   (interactive
     (list (magit-module-confirm "Register" 'magit-module-no-worktree-p)))
   (magit-with-toplevel
@@ -304,7 +307,7 @@ single module from the user."
   ;; A module is initialized when it has a working directory,
   ;; a gitlink, and a .gitmodules entry.
   :class 'magit--git-submodule-suffix
-  :description "Populate       git submodule update --init [--recursive]"
+  :description "Inizializza    git submodule update --init [--recursive]"
   (interactive
     (list (magit-module-confirm "Populate" 'magit-module-no-worktree-p)
           (magit-submodule-arguments "--recursive")))
@@ -324,7 +327,7 @@ single module from the user."
   ;; "initialize" modules by creating the working directories.
   ;; To do the latter we provide the "setup" command.
   :class 'magit--git-submodule-suffix
-  :description "Update         git submodule update [--force] [--no-fetch]
+  :description "Aggiorna       git submodule update [--force] [--no-fetch]
                      [--remote] [--recursive] [--checkout|--rebase|--merge]"
   (interactive
     (list (magit-module-confirm "Update" 'magit-module-worktree-p)
@@ -343,7 +346,7 @@ if the region selects modules, then act on those.  Otherwise, if
 there is a module at point, then act on that.  Otherwise read a
 single module from the user."
   :class 'magit--git-submodule-suffix
-  :description "Synchronize    git submodule sync [--recursive]"
+  :description "Sincronizza    git submodule sync [--recursive]"
   (interactive
     (list (magit-module-confirm "Synchronize" 'magit-module-worktree-p)
           (magit-submodule-arguments "--recursive")))
@@ -366,7 +369,7 @@ single module from the user."
   ;; command does not limit itself to modules that have no working
   ;; directory.
   :class 'magit--git-submodule-suffix
-  :description "Unpopulate     git submodule deinit [--force]"
+  :description "Disattiva      git submodule deinit [--force]"
   (interactive
     (list (magit-module-confirm "Unpopulate")
           (magit-submodule-arguments "--force")))
@@ -461,7 +464,7 @@ whether they are wrapped in an additional section."
         (magit-insert-section (modules nil t)
           (magit-insert-heading
             (format "%s (%s)"
-                    (propertize "Modules"
+                    (propertize "Sottomoduli"
                                 'font-lock-face 'magit-section-heading)
                     (length modules)))
           (magit-insert-section-body
@@ -480,7 +483,7 @@ or, failing that, the abbreviated HEAD commit hash."
     (magit-insert-section (modules nil t)
       (magit-insert-heading
         (format "%s (%s)"
-                (propertize "Modules overview"
+                (propertize "Riepilogo dei sottomoduli"
                             'font-lock-face 'magit-section-heading)
                 (length modules)))
       (magit-insert-section-body
@@ -502,13 +505,13 @@ or, failing that, the abbreviated HEAD commit hash."
             (insert (propertize (format path-format module)
                                 'font-lock-face 'magit-diff-file-heading))
             (if (not (file-exists-p ".git"))
-                (insert "(unpopulated)")
+                (insert "(non inizializzato)")
               (insert
                (format
                 branch-format
                 (if-let ((branch (magit-get-current-branch)))
                     (propertize branch 'font-lock-face 'magit-branch-local)
-                  (propertize "(detached)" 'font-lock-face 'warning))))
+                  (propertize "(HEAD scollegata)" 'font-lock-face 'warning))))
               (cond-let
                 ([desc (magit-git-string "describe" "--tags")]
                  (when (and magit-modules-overview-align-numbers
@@ -523,7 +526,7 @@ or, failing that, the abbreviated HEAD commit hash."
 (defvar-keymap magit-modules-section-map
   :doc "Keymap for `modules' sections."
   "<remap> <magit-visit-thing>" #'magit-list-submodules
-  "<1>" (magit-menu-item "List %t" #'magit-list-submodules))
+  "<1>" (magit-menu-item "Elenca i sottomoduli" #'magit-list-submodules))
 
 (defvar-keymap magit-module-section-map
   :doc "Keymap for `module' sections."
@@ -532,27 +535,27 @@ or, failing that, the abbreviated HEAD commit hash."
   "<remap> <magit-unstage-files>" #'magit-unstage
   "<remap> <magit-stage-files>"   #'magit-stage
   "<remap> <magit-visit-thing>"   #'magit-submodule-visit
-  "<5>" (magit-menu-item "Module commands..." #'magit-submodule)
+  "<5>" (magit-menu-item "Comandi del sottomodulo…" #'magit-submodule)
   "<4>" '(menu-item "--")
-  "<3>" (magit-menu-item "Unstage %T" #'magit-unstage
+  "<3>" (magit-menu-item "Togli dall’indice" #'magit-unstage
                          '(:visible (eq (magit-diff-type) 'staged)))
-  "<2>" (magit-menu-item "Stage %T" #'magit-stage
+  "<2>" (magit-menu-item "Prepara la modifica" #'magit-stage
                          '(:visible (eq (magit-diff-type) 'unstaged)))
-  "<1>" (magit-menu-item "Visit %s" #'magit-submodule-visit))
+  "<1>" (magit-menu-item "Apri %s" #'magit-submodule-visit))
 
 (defun magit-submodule-visit (module &optional other-window)
   "Visit MODULE by calling `magit-status' on it.
 Offer to initialize MODULE if it's not checked out yet.
 With a prefix argument, visit in another window."
   (interactive (list (or (magit-section-value-if 'module)
-                         (magit-read-module-path "Visit module"))
+                         (magit-read-module-path "Apri sottomodulo"))
                      current-prefix-arg))
   (magit-with-toplevel
     (let ((path (expand-file-name module)))
       (cond
         ((file-exists-p (expand-file-name ".git" module))
          (magit-diff-visit-directory path other-window))
-        ((y-or-n-p (format "Initialize submodule '%s' first?" module))
+        ((y-or-n-p (format "Inizializzare prima il sottomodulo «%s»?" module))
          (magit-run-git-async "submodule" "update" "--init" "--" module)
          (set-process-sentinel
           magit-this-process
@@ -569,7 +572,7 @@ With a prefix argument, visit in another window."
 (defun magit-insert-modules-unpulled-from-upstream ()
   "Insert sections for modules that haven't been pulled from the upstream.
 These sections can be expanded to show the respective commits."
-  (magit--insert-modules-logs "Modules unpulled from @{upstream}"
+  (magit--insert-modules-logs "Sottomoduli da aggiornare da @{upstream}"
                               'modules-unpulled-from-upstream
                               "HEAD..@{upstream}"))
 
@@ -577,7 +580,7 @@ These sections can be expanded to show the respective commits."
 (defun magit-insert-modules-unpulled-from-pushremote ()
   "Insert sections for modules that haven't been pulled from the push-remote.
 These sections can be expanded to show the respective commits."
-  (magit--insert-modules-logs "Modules unpulled from @{push}"
+  (magit--insert-modules-logs "Sottomoduli da aggiornare da @{push}"
                               'modules-unpulled-from-pushremote
                               "HEAD..@{push}"))
 
@@ -585,7 +588,7 @@ These sections can be expanded to show the respective commits."
 (defun magit-insert-modules-unpushed-to-upstream ()
   "Insert sections for modules that haven't been pushed to the upstream.
 These sections can be expanded to show the respective commits."
-  (magit--insert-modules-logs "Modules unmerged into @{upstream}"
+  (magit--insert-modules-logs "Sottomoduli da integrare in @{upstream}"
                               'modules-unpushed-to-upstream
                               "@{upstream}..HEAD"))
 
@@ -593,7 +596,7 @@ These sections can be expanded to show the respective commits."
 (defun magit-insert-modules-unpushed-to-pushremote ()
   "Insert sections for modules that haven't been pushed to the push-remote.
 These sections can be expanded to show the respective commits."
-  (magit--insert-modules-logs "Modules unpushed to @{push}"
+  (magit--insert-modules-logs "Sottomoduli da inviare a @{push}"
                               'modules-unpushed-to-pushremote
                               "@{push}..HEAD"))
 
@@ -614,6 +617,10 @@ These sections can be expanded to show the respective commits."
         (when-let*
             ((default-directory (expand-file-name module))
              (_(file-exists-p (expand-file-name ".git")))
+             (range (cond-let
+                      ((not (string-match "@{push}" range)) range)
+                      ([branch (save-match-data (magit-get-push-branch))]
+                       (replace-match branch t t range))))
              (all-tags " ")
              (lines (mapcar (lambda (line)
                               (pcase-let*
@@ -624,7 +631,6 @@ These sections can be expanded to show the respective commits."
                                 (setq all-tags (concat all-tags tags))
                                 (list rev msg tags)))
                             (magit-git-lines
-                             "-c" "push.default=current"
                              "log" "--format=%h%x0c%s%x0c%D"
                              "--decorate=full" "--decorate-refs=refs/tags/"
                              range)))
@@ -678,10 +684,10 @@ These sections can be expanded to show the respective commits."
 (defun magit-submodule-list-refresh ()
   (setq tabulated-list-entries
         (seq-keep #'magit-submodule--format-module (magit-list-module-paths)))
-  (message "Listing submodules...")
+  (message "Aggiornamento dell’elenco dei sottomoduli…")
   (tabulated-list-init-header)
   (tabulated-list-print t)
-  (message "Listing submodules...done"))
+  (message "Elenco dei sottomoduli aggiornato"))
 
 (defun magit-submodule--format-module (module)
   (and (funcall magit-submodule-list-predicate module)

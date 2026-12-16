@@ -30,6 +30,7 @@
 ;; You should have received a copy of the GNU General Public License
 ;; along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
+;; GDev, 2026-12-15. Esito di caricamento degli snippet in italiano.
 ;;; Commentary:
 ;;
 ;;   GDev-Emacs (2026-11-15): classify snippet entries in one pass and
@@ -2068,14 +2069,11 @@ prefix argument."
                        (list yas--scheduled-jit-loads
                              yas--parents yas--tables))))
         (yas--message (if (or no-snippets errors) 2 3)
-                      (if no-jit "Snippets loaded %s."
-                        "Prepared just-in-time loading of snippets %s.")
-                      (cond (errors
-                             "with some errors.  Check *Messages*")
-                            (no-snippets
-                             "(but no snippets found)")
-                            (t
-                             "successfully")))))))
+                      "%s"
+                      (cond (errors "Errore nel caricamento degli snippet. Consulta Messaggi.")
+                            (no-snippets "Nessuno snippet trovato.")
+                            (no-jit "Snippet caricati.")
+                            (t "Snippet pronti per il caricamento su richiesta.")))))))
 
 (defvar yas-after-reload-hook nil
   "Hook run after `yas-reload-all'.")

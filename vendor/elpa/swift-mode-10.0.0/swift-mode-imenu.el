@@ -1,5 +1,8 @@
 ;;; swift-mode-imenu.el --- Major-mode for Apple's Swift programming language, , Imenu -*- lexical-binding: t -*-
 
+;; GDev-Emacs, 2026-12-15. Evita l’errore Imenu su func o macro senza nome.
+;; https://github.com/swift-emacs/swift-mode/commit/f48ca7a92e70d7ea20ed53ccb41b045ebfbf6ddc
+
 ;; Copyright (C) 2019-2021 taku0
 
 ;; Author: taku0 (http://github.com/taku0)
@@ -333,15 +336,16 @@ and \"c\".
 
   func foo(a b: Int, c: Int)"
   (let* ((name-token (swift-mode:forward-token-or-list-except-curly-bracket))
+         (name-text (swift-mode:token:text name-token))
          next-token
          parameter-end
          (parameter-names '())
          (seq-contains-p (if (fboundp 'seq-contains-p)
                              'seq-contains-p
                            'seq-contains))
-         (is-operator (funcall seq-contains-p
-                               "/=-+!*%<>&|^~?."
-                               (elt (swift-mode:token:text name-token) 0))))
+         (is-operator (and (< 0 (length name-text))
+                           (funcall seq-contains-p "/=-+!*%<>&|^~?."
+                                    (elt name-text 0)))))
     (cond
      ((eq (swift-mode:token:type name-token) 'identifier)
       (while (progn
@@ -360,8 +364,7 @@ and \"c\".
 
               (when (eq (swift-mode:token:type next-token) 'identifier)
                 (when (or is-operator
-                          (and (equal (swift-mode:token:text name-token)
-                                      "subscript")
+                          (and (equal name-text "subscript")
                                (eq (swift-mode:token:type
                                     (swift-mode:forward-token-or-list))
                                    ':)))

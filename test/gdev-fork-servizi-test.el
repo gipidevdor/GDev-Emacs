@@ -17,6 +17,21 @@
 
 (defvar elfeed-search--marked)
 
+(ert-deftest gdev-test-forks-eat-paste-edits-line-without-sending ()
+  "In modalità riga il testo incollato si può modificare prima dell'invio."
+  (package-activate-all)
+  (require 'eat)
+  (require 'term/xterm)
+  (with-temp-buffer
+    (eat-mode)
+    (setq-local eat-terminal (eat-term-make (current-buffer) (point)))
+    (eat-line-mode)
+    (let ((command (key-binding [xterm-paste])))
+      (should (eq command 'xterm-paste))
+      (cl-progv '(xterm-store-paste-on-kill-ring) '(nil)
+        (funcall command '(xterm-paste "prova è")))
+      (should (equal "prova è" (buffer-string))))))
+
 (ert-deftest gdev-fork-servizi-test-eat-sequenze-divise ()
   "Conserva il testo Unicode, i colori e il titolo attraverso i blocchi."
   (package-activate-all)

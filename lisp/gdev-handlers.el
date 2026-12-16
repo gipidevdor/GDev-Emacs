@@ -171,23 +171,28 @@ restituisce una lista con eseguibile e argomenti."
   (gdev-set-handler :build-root modes #'gdev-language-root)
   (gdev-set-runner modes :run #'gdev-language-run :test #'gdev-language-test))
 
+(autoload 'gdev-project-language-root "gdev-project-types")
+
 (defun gdev-language-root ()
-  "Trova il progetto del linguaggio corrente, anche dentro un repository."
-  (if-let* ((name (gdev-handler :project-language))
-            (marker (car (alist-get name gdev-project-languages)))
-            (root (locate-dominating-file default-directory marker)))
-      (file-name-as-directory (expand-file-name root))
-    (gdev-project-root)))
+  "Trova il progetto del linguaggio corrente, entro la cartella aperta."
+  (let ((name (gdev-handler :project-language)))
+    (gdev-project-language-root (gdev-default-directory)
+                                (car (alist-get name gdev-project-languages)))))
+
+(defun gdev-language-entry (root &optional only-current-mode)
+  "Scegli il linguaggio registrato per ROOT senza eseguire il comando.
+Il documento ha la precedenza. Con ONLY-CURRENT-MODE considera solo quello."
+  (let ((current (assq (gdev-handler :project-language) gdev-project-languages)))
+    (or (and current (funcall (cadr current) root) current)
+        (unless only-current-mode
+          (cl-find-if (lambda (candidate) (funcall (cadr candidate) root))
+                      gdev-project-languages)))))
 
 (defun gdev-language-command (action root &optional only-current-mode)
   "Restituisci eseguibile e argomenti per ACTION in ROOT.
 ONLY-CURRENT-MODE limita il riconoscimento al linguaggio del documento."
-  (let* ((current (assq (gdev-handler :project-language) gdev-project-languages))
-         (entry (or (and current (funcall (cadr current) root) current)
-                    (unless only-current-mode
-                      (cl-find-if (lambda (candidate) (funcall (cadr candidate) root))
-                                  gdev-project-languages)))))
-    (when entry (funcall (cddr entry) action root))))
+  (when-let* ((entry (gdev-language-entry root only-current-mode)))
+    (funcall (cddr entry) action root)))
 
 (defun gdev-language-run (&optional ask-arguments)
   "Esegui il progetto attivo. Con ASK-ARGUMENTS, chiedi gli argomenti."
@@ -291,6 +296,14 @@ la prima."
   "Registra una verifica di `gdev doctor': PROGRAM deve essere installato.
 HINT e SEVERITY valgono come in `gdev-doctor-check'."
   (gdev-doctor-check program (lambda () (executable-find program)) hint severity))
+
+(defun gdev-require-executable (program &optional directory)
+  "Cerca PROGRAM nella macchina di DIRECTORY e indica il rimedio di GDev."
+  (gdev-require-project-environment)
+  (or (gdev-executable-in program (or directory default-directory))
+      (user-error "%s non è disponibile. %s" program
+                  (or (nth 2 (assoc program gdev-doctor-checks))
+                      "Controlla il percorso degli eseguibili"))))
 
 ;;;; Posizione delle finestre per i buffer degli strumenti
 

@@ -6,7 +6,7 @@
 ;; indipendentemente dalla cartella del progetto aperto.
 ;;; Code:
 (require 'cl-lib)
-(require 'project)
+(require 'gdev-lib)
 (require 'json)
 (autoload 'gdev-launch-profile-root "gdev-launch")
 (declare-function eat-make "eat" (name program &optional startfile &rest switches))
@@ -21,9 +21,8 @@
 
 (defun gdev-codex--root ()
   "Ricava il progetto dal medesimo contesto delle operazioni di sviluppo."
-  (let ((root (or gdev-codex-root (gdev-launch-profile-root)
-                  (when-let* ((project (project-current nil))) (project-root project))
-                  default-directory)))
+  (let ((root (or gdev-codex-root (gdev-launch-profile-root nil t)
+                  (gdev-project-build-root))))
     (when (file-remote-p root) (user-error "Codex richiede un progetto locale"))
     (file-name-as-directory (file-truename root))))
 

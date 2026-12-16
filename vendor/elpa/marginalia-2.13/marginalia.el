@@ -1,4 +1,6 @@
 ;;; marginalia.el --- Enrich existing commands with completion annotations -*- lexical-binding: t -*-
+;; GDev 2026-12-15, minad/marginalia 381af583d2530796b9955ff2fe0cba3ad3119943.
+;; Evita chiamate a TRAMP per espandere il nome di una cartella Dired nelle annotazioni.
 
 ;; Copyright (C) 2021-2026 Free Software Foundation, Inc.
 
@@ -926,8 +928,9 @@ The string is transformed according to `marginalia--bookmark-type-transforms'."
           ((buffer-file-name buffer))
           ((when-let* ((dir (and (local-variable-p 'dired-directory buffer)
                                  (buffer-local-value 'dired-directory buffer))))
-             (expand-file-name (if (stringp dir) dir (car dir))
-                               (buffer-local-value 'default-directory buffer))))
+             (let (file-name-handler-alist)
+               (expand-file-name (if (stringp dir) dir (car dir))
+                                 (buffer-local-value 'default-directory buffer)))))
           ((local-variable-p 'list-buffers-directory buffer)
            (buffer-local-value 'list-buffers-directory buffer)))
          ""))))

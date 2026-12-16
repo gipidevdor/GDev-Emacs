@@ -69,6 +69,18 @@
 (gdev-module-add-hook 'toml-ts-mode-hook #'gdev-data-maybe-start-lsp)
 (gdev-module-add-hook 'conf-toml-mode-hook #'gdev-data-maybe-start-lsp)
 
+(defun gdev-data--yaml-fallback ()
+  "Conserva i commenti e la colorazione delle chiavi YAML senza parser."
+  (unless (or (bound-and-true-p treesit-primary-parser) font-lock-defaults)
+    (setq-local indent-tabs-mode nil
+                font-lock-defaults
+                '((("^ *\\(?:- +\\)?\\([^# \t\n:][^#\n:]*\\):\\(?:[ \t]\\|$\\)"
+                    1 font-lock-variable-name-face))))
+    (unless comment-start
+      (setq-local comment-start "# " comment-end "" comment-start-skip "#+ *"))))
+
+(gdev-module-add-hook 'yaml-ts-mode-hook #'gdev-data--yaml-fallback -90)
+
 ;;;; yamllint tramite Flymake
 
 (defvar-local gdev-data--yamllint-process nil

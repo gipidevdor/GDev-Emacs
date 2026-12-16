@@ -6,11 +6,22 @@
 ;; prima della pubblicazione dell'ingresso ordinario.
 ;;; Code:
 (require 'gdev-lib)
+(declare-function gdev--environment-directory "../early-init" (name))
 
 (defconst gdev-install-launcher-environment
   '("EMACS" "GDEV_PROFILE" "GDEV_USER_DIR" "GDEV_STATE_DIR" "GDEV_TOOLS_DIR"
     "XDG_CONFIG_HOME" "XDG_STATE_HOME" "XDG_DATA_HOME")
   "Sole opzioni di percorso propagate al lanciatore; nessuna credenziale.")
+
+(defun gdev-install--launcher-value (name)
+  "Fissa i percorsi relativi di NAME nella cartella di installazione.
+Entrambe le icone devono trovare gli stessi file da ogni cartella.
+Lascia al lanciatore la ricerca di un semplice nome di eseguibile."
+  (when-let* ((value (getenv name)))
+    (if (or (equal name "GDEV_PROFILE") (equal value "")
+            (and (equal name "EMACS") (not (file-name-directory value))))
+        value
+      (expand-file-name value))))
 
 (defconst gdev-install-standard-entry-marker "GDev-Emacs default entry 1\n"
   "Marcatore dell'ingresso gestito per l'icona Emacs ordinaria.")
@@ -23,7 +34,7 @@
       ("early-init.el" .
        ,(concat ";;; -*- lexical-binding: t; no-byte-compile: t; -*-\n" header
                 (mapconcat (lambda (name)
-                             (format "(setenv %S %S)" name (getenv name)))
+                             (format "(setenv %S %S)" name (gdev-install--launcher-value name)))
                            gdev-install-launcher-environment "\n")
                 "\n" (format "(load %S nil t t)\n" (gdev-config-file "early-init.el"))))
       ("init.el" .
@@ -105,7 +116,8 @@ Restituisce :entry e l'eventuale :backup. Un ingresso identico è riusato."
   "Prepara GDev-Emacs.app in DIRECTORY, normalmente ~/Applications.
 GDEV_APPLICATIONS_DIR può scegliere una cartella diversa. Le applicazioni
 estranee e i collegamenti simbolici non vengono sovrascritti."
-  (let* ((base (expand-file-name (or directory (getenv "GDEV_APPLICATIONS_DIR") "~/Applications/")))
+  (let* ((base (expand-file-name (or directory (gdev--environment-directory "GDEV_APPLICATIONS_DIR")
+                                      "~/Applications/")))
          (app (expand-file-name "GDev-Emacs.app" base))
          (contents (expand-file-name "Contents/" app))
          (marker (expand-file-name "Resources/gdev-launcher" contents))
@@ -142,7 +154,7 @@ estranee e i collegamenti simbolici non vengono sovrascritti."
        (insert "#!/bin/sh\n# Generato da GDev-Emacs; nessun file personale di Emacs viene modificato.\n")
        (dolist (name gdev-install-launcher-environment)
 	 (insert "unset " name "\n")
-	 (when-let* ((value (getenv name)))
+	 (when-let* ((value (gdev-install--launcher-value name)))
 	   (insert "export " name "=" (shell-quote-argument value) "\n")))
        (insert "export GDEV_STARTUP_REQUIRE_WORKBENCH=1\nexport GDEV_STARTUP_REQUIRE_GRAPHICAL=1\nexec "
 	       (gdev-command-line (expand-file-name "bin/gdev" gdev-config-directory) "emacs")

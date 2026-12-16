@@ -395,7 +395,9 @@ Il fuoco su Esplora file, Comandi o un pannello non rinomina lo spazio."
                         ((derived-mode-p 'help-mode 'helpful-mode 'Info-mode)
                          (when (member name '("Help" "info")) (setq name ""))
                          "Aiuto"))))
-      (cond ((or (not label)
+      (cond ((gdev-ui-scratch-buffer-p) (gdev-ui-buffer-name))
+            ((gdev-ui-tool-title))
+            ((or (not label)
                  (string-match-p "\\`\\(?:Hit\\|Terminale\\|Interprete Lisp\\|Compilazione\\|Esecuzione\\|Debug\\|Test\\) · " name))
              name)
             ((string-empty-p name) label)
@@ -466,7 +468,12 @@ PROHIBITED è la finestra da escludere. PLACEMENT indica l'azione esplicita."
          (or (eq visibility 'shown) (gdev-workspace-roots frame)
              (with-current-buffer (window-buffer source)
                (not (or (gdev-ui-scratch-buffer-p)
-                        (derived-mode-p 'gdev-dashboard-mode 'gdev-layout-empty-mode))))))))
+                        (derived-mode-p 'gdev-layout-empty-mode))))))))
+
+(defun gdev-layout--startup-commands ()
+  "Allinea Comandi al primo avvio, dopo il ripristino degli spazi."
+  (when (derived-mode-p 'gdev-dashboard-mode)
+    (gdev-layout--sync-commands (selected-frame))))
 
 (defun gdev-layout--sync-commands (frame)
   "Allinea Comandi e caricalo quando FRAME può mostrarlo."
@@ -1166,6 +1173,7 @@ OPTIONS contiene dimensioni e parametri della destinazione."
     display-buffer-in-previous-window display-buffer-use-some-window display-buffer-use-least-recent-window
     display-buffer-pop-up-window display-buffer-below-selected display-buffer-in-direction
     display-buffer-in-side-window display-buffer-in-atom-window display-buffer-at-bottom
+    display-buffer--maybe-at-bottom
     display-buffer-pop-up-frame display-buffer-use-some-frame display-buffer-full-frame
     display-buffer-in-child-frame display-buffer-no-window)
   "Azioni di disposizione ricondotte alle destinazioni del Workbench.")
@@ -1804,7 +1812,7 @@ Lo spazio duplicato eredita cartelle, preferenze della vista e profili."
              (original (if ours (nth 1 header) header))
              (tabs (and (bound-and-true-p tab-line-mode)
                         (bound-and-true-p tab-line-format)
-                        (bound-and-true-p tab-line-close-button-show)
+                        (memq (bound-and-true-p tab-line-close-button-show) '(t selected))
                         (not (window-parameter window 'tab-line-format))
                         (or gdev-layout--panel-tabs-p
                             (and (gdev-layout-document-tab-p (current-buffer))
@@ -1857,6 +1865,7 @@ Lo spazio duplicato eredita cartelle, preferenze della vista e profili."
         (advice-add 'window-swap-states :before #'gdev-layout--check-swap)
         (dolist (command gdev-layout--tab-transitions)
           (advice-add command :before #'gdev-layout-exit-focus))
+        (add-hook 'window-setup-hook #'gdev-layout--startup-commands 95)
         (add-hook 'window-size-change-functions #'gdev-layout--center-document)
         (add-hook 'window-size-change-functions #'gdev-layout--fit-explorer)
         (add-hook 'window-state-change-functions #'gdev-layout--reconcile)
@@ -1873,6 +1882,7 @@ Lo spazio duplicato eredita cartelle, preferenze della vista e profili."
     (advice-remove 'window-swap-states #'gdev-layout--check-swap)
     (dolist (command gdev-layout--tab-transitions)
       (advice-remove command #'gdev-layout-exit-focus))
+    (remove-hook 'window-setup-hook #'gdev-layout--startup-commands)
     (remove-hook 'window-size-change-functions #'gdev-layout--center-document)
     (remove-hook 'window-size-change-functions #'gdev-layout--fit-explorer)
     (remove-hook 'window-state-change-functions #'gdev-layout--reconcile)

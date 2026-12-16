@@ -11,8 +11,11 @@
 ;;; Code:
 
 (require 'gdev-lib)
+(require 'gdev-handlers)
 (autoload 'gdev-xcode-container "gdev-xcode")
+(declare-function gdev-workspace-directory "gdev-workspace-roots" (&optional directory frame))
 (defvar gdev-project-language-markers)
+(defvar gdev-auto-modules-catalogue)
 
 (defun gdev-go-project-p (root)
   "Indica se ROOT contiene go.mod."
@@ -23,6 +26,15 @@
   (gdev-project-file-exists-p root "Cargo.toml"))
 
 (defconst gdev-java-gradle-files '("build.gradle" "build.gradle.kts" "settings.gradle" "settings.gradle.kts"))
+
+(defun gdev-java-build-program (root)
+  "Restituisci il programma Maven o Gradle scelto per ROOT, senza avviarlo."
+  (let* ((maven (gdev-project-file-exists-p root "pom.xml"))
+         (wrapper (if maven "mvnw" "gradlew"))
+         (path (expand-file-name wrapper root)))
+    (cond ((and (file-regular-p path) (file-executable-p path)) (concat "./" wrapper))
+          (maven "mvn")
+          (t "gradle"))))
 
 (defun gdev-java-project-p (root)
   "Indica se ROOT contiene un progetto Maven o Gradle."
@@ -80,19 +92,30 @@ Senza un manifesto annidato conserva BOUNDARY. Non interroga host remoti."
         (file-name-as-directory (expand-file-name candidate))
       boundary)))
 
+(defun gdev-project-language-provider (root)
+  "Restituisci il linguaggio operativo di ROOT, registrato o automatico.
+I marcatori delle preferenze possono riguardare anche moduli non attivati.
+Radice, pannello e avvio devono scegliere lo stesso fornitore."
+  (require 'gdev-auto-modules)
+  (or (car (gdev-language-entry root))
+      (cl-loop for (name marker) in gdev-project-language-markers
+               when (and (assq name gdev-auto-modules-catalogue)
+                         (not (assq name gdev-project-languages))
+                         (funcall marker root))
+               return name)))
+
+(defun gdev-project-build-provider (root)
+  "Riconosci il motore operativo di ROOT rispettando le scelte del profilo."
+  (require 'gdev-auto-modules)
+  (gdev-project-build-system root (assq 'python gdev-auto-modules-catalogue)))
+
 (defun gdev-project-build-marked-p (root)
   "Indica se ROOT dichiara un sistema di progetto conosciuto.
 Non richiede un repository Git o il caricamento del linguaggio."
   (and (file-directory-p root)
-   (or (file-regular-p (expand-file-name gdev-project-operations-file root))
-      (cl-some (lambda (entry) (apply #'gdev-project-file-exists-p root (cdr entry)))
-               gdev-project-build-file-markers)
-      (cl-some (lambda (entry) (funcall (cadr entry) root))
-               gdev-project-language-markers)
-      (gdev-xcode-container root)
-      (and (file-directory-p (expand-file-name "t" root))
-           (file-directory-p (expand-file-name "lib" root)))
-      (directory-files root nil "\\.asd\\'" t 1))))
+       (or (file-regular-p (expand-file-name gdev-project-operations-file root))
+           (gdev-project-build-provider root)
+           (gdev-project-language-provider root))))
 
 (defun gdev-project-operation-root (directory &optional boundary)
   "Trova il progetto operativo di DIRECTORY nel limite BOUNDARY.
@@ -115,12 +138,80 @@ Senza repository cerca il manifesto più vicino, come una cartella aperta."
                             (file-name-directory (directory-file-name current))))))
         (or found boundary directory)))))
 
+(defvar-local gdev-project--observation nil
+  "Ultima osservazione del documento (DIRECTORY SPAZIO CONFINE RADICE).")
+
+(defun gdev-project-operation-observation (directory workspace)
+  "Leggi (CONFINE RADICE) di DIRECTORY solo se lo spazio WORKSPACE coincide."
+  (when (and (equal directory (car gdev-project--observation))
+             (equal workspace (cadr gdev-project--observation)))
+    (cddr gdev-project--observation)))
+
+(defun gdev-project--workspace-limit (directory workspace)
+  "Trova il confine di WORKSPACE usando lo stesso percorso di DIRECTORY."
+  (cond
+   ((not workspace) nil)
+   ((string-prefix-p workspace directory) workspace)
+   ((not (file-remote-p directory))
+    ;; Una cartella aperta è registrata con il nome canonico. Conserva
+    ;; invece il percorso del documento durante la risalita dei manifesti.
+    (let* ((real (file-truename directory))
+           (root (gdev-workspace-directory real))
+           (current directory)
+           parent)
+      (when (and root (not (file-remote-p root))
+                 (string-prefix-p (setq root (file-truename root)) real))
+        (while (and (not (equal real root))
+                    (setq parent (file-name-directory (directory-file-name current)))
+                    (not (equal current parent))
+                    (string-prefix-p root (setq real (file-truename parent))))
+          (setq current parent))
+        current)))))
+
+(defun gdev-project-operation-boundary (directory &optional cached)
+  "Trova il confine più vicino a DIRECTORY fra progetto e spazio.
+Con CACHED consulta solo il documento e lo spazio, senza interrogare project.el."
+  (let* ((override (bound-and-true-p project-current-directory-override))
+         (workspace (and (fboundp 'gdev-workspace-directory)
+                         (gdev-workspace-directory directory))))
+    (cond ((and override (equal directory (file-name-as-directory (expand-file-name override)))) directory)
+          ((equal workspace directory) workspace)
+          (cached (or (car (gdev-project-operation-observation directory workspace))
+                      (and workspace (string-prefix-p workspace directory) workspace)))
+          (t
+           (let ((limit (gdev-project--workspace-limit directory workspace))
+                 (project (gdev-project-detected-root directory)))
+             (if (and limit (or (not project) (string-prefix-p project limit)
+                                (not (string-prefix-p project directory))))
+                 limit
+               project))))))
+
 (defun gdev-project-operation-context-root (&optional directory boundary)
-  "Risolvi il contesto operativo di DIRECTORY.
-Rispetta BOUNDARY o il confine del repository."
+  "Risolvi il contesto operativo di DIRECTORY rispettando BOUNDARY.
+Solo senza confini la ricerca risale fino al primo manifesto disponibile."
   (let* ((directory (file-name-as-directory (expand-file-name (or directory (gdev-default-directory)))))
-         (project (gdev-project-root directory)))
-    (gdev-project-operation-root directory (or boundary (unless (equal directory project) project)))))
+         (limit (or boundary (gdev-project-operation-boundary directory)))
+         (root (gdev-project-operation-root directory limit)))
+    (when (and (equal directory default-directory) (not boundary)
+               (not (bound-and-true-p project-current-directory-override)))
+      (setq gdev-project--observation
+            (list directory (and (fboundp 'gdev-workspace-directory)
+                                 (gdev-workspace-directory directory))
+                  limit root)))
+    root))
+
+(defun gdev-project-language-root (directory marker)
+  "Cerca MARKER da DIRECTORY entro i confini del progetto o dello spazio."
+  (let* ((directory (file-name-as-directory (expand-file-name directory)))
+         (boundary (gdev-project-operation-boundary directory))
+         (candidate directory))
+    (while (and marker candidate (not (funcall marker candidate)))
+      (setq candidate (unless (or (equal candidate boundary)
+                                  (equal candidate (file-name-directory (directory-file-name candidate))))
+                        (file-name-directory (directory-file-name candidate)))))
+    (or (and marker candidate)
+        (and (file-remote-p directory) (or boundary directory))
+        (gdev-project-operation-root directory boundary))))
 
 (defvar gdev-writing--project-markers
   `((gdev-article . ,gdev-article--marker) (gdev-latex . ,gdev-latex--marker))

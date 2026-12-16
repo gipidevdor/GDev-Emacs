@@ -1,4 +1,6 @@
 ;;; jinx.el --- Enchanted Spell Checker -*- lexical-binding: t -*-
+;; GDev 2026-12-15, minad/jinx 8ec6f474c9917dab435a06cf29429742556318be.
+;; Limita il controllo differito alla porzione ancora accessibile del buffer.
 
 ;; Modificato per GDev-Emacs il 2026-11-15: interfaccia ortografica in italiano.
 
@@ -454,16 +456,17 @@ This function is a modification hook for the overlay."
   "Find (in)visible region between START and END.
 VISIBLE must be nil or t."
   (while (and (< start end) (eq (not visible) (not (invisible-p start))))
-    (let ((next (next-single-char-property-change start 'invisible nil end)))
-      ;; END can be outside the buffer if the buffer size has changed in
-      ;; between. Then `next-single-property-change' will return (point-max)
-      ;; instead of END. See gh:minad/jinx#156.
-      (setq start (if (> next start) next end))))
+    (setq start (next-single-char-property-change start 'invisible nil end)))
   start)
 
 (defun jinx--check-pending (start end)
   "Check pending visible region between START and END."
-  (let ((retry (and (eq (window-buffer) (current-buffer))
+  ;; START and END can be outside the accessible portion of the buffer, if the
+  ;; buffer has changed or has been narrowed since the last redisplay.  See
+  ;; gh:minad/jinx#156.
+  (let ((start (max start (point-min)))
+        (end (min end (point-max)))
+        (retry (and (eq (window-buffer) (current-buffer))
                     (symbolp real-last-command)
                     (string-match-p "self-insert-command\\'"
                                     (symbol-name real-last-command))

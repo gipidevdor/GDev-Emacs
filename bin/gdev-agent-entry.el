@@ -24,6 +24,7 @@
 
 (defun gdev-agent-entry ()
   "Prepara cache temporanee e avvia la richiesta senza aprire l'editor."
+  (when (equal (car command-line-args-left) "--") (pop command-line-args-left))
   ;; Emacs 31 può tradurre SIGINT in quit: così le procedure rilasciano
   ;; i figli e registrano CANCELLED prima dell’uscita. Emacs 30 non espone
   ;; questa opzione e conserva il comportamento di arresto del processo.

@@ -7,7 +7,8 @@
 
 ;; F7 compila con Cargo, F6 esegue cargo test e C-F5 avvia cargo run.
 ;; F5 apre il binario già compilato con LLDB. rust-analyzer offre la
-;; navigazione e il completamento. gdev sync prepara la grammatica Rust.
+;; navigazione e il completamento. Solo per i profili che richiedono
+;; esplicitamente questo modulo e installano la relativa grammatica.
 
 ;;; Code:
 

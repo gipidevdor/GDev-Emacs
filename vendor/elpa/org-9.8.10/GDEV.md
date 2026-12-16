@@ -17,6 +17,15 @@ Dal 26 novembre 2026, `org-persist.el` colloca la cache di Org nella
 cartella di stato del profilo GDev. L’opzione `org-persist-directory`
 consente di scegliere una destinazione personale.
 
+Il 15 dicembre 2026 GDev ha integrato due correzioni del ramo stabile di Org.
+La [scadenza dei blocchi di sessione](https://github.com/bzg/org-mode/commit/f7d225282283923eb41c90c9d03faf91b7abf425)
+di Derek Chen-Becker consente di ripulire la cache dopo un arresto imprevisto.
+Il [percorso nel preambolo](https://github.com/bzg/org-mode/commit/e83e1722baca93243a6ef8e6dff0d1a52c3dd34a)
+di Ihor Radchenko restituisce il titolo o il nome del file anche prima della
+prima intestazione. GDev lascia al formattatore la gestione del separatore
+per evitare che compaia due volte. Restano attive la cartella di stato del
+profilo e la localizzazione dell’Agenda.
+
 Il codice è distribuito con la licenza GPL-3.0 o successiva in [COPYING](COPYING).
 I manuali originali sono distribuiti sotto GNU FDL 1.3 o successiva e
 conservano gli avvisi nelle rispettive [fonti](doc/).

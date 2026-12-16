@@ -18,6 +18,7 @@
 (defmacro gdev-test-db--profile (&rest body)
   (declare (indent 0))
   `(let* ((gdev-state-directory (file-name-as-directory (make-temp-file "gdev-sql-" t)))
+          (gdev-auto-modules-catalogue gdev-auto-modules-catalogue)
           (gdev-scoped-options--profile nil)
           (gdev-scoped-options--projects nil)
           (gdev-scoped-options--types nil)
@@ -43,6 +44,40 @@
           (sqlite-execute db "INSERT INTO documento_spazio VALUES(21,0,'bozza','Appunti')")
           (sqlite-execute db "INSERT INTO bozza VALUES(19,'bozza','Appunti','Appunti',NULL,NULL,NULL,'nil',1,0,'testo da conservare')"))
       (sqlite-close db))))
+
+(ert-deftest gdev-test-module-report-follows-effective-status ()
+  "Ogni riga apre il modulo indicato, comprese le attivazioni automatiche."
+  (gdev-test-db--profile
+    (let* ((gdev-modules '((:tools build) (:ui workbench)))
+           (gdev-auto-modules--entries '((:lang python)))
+           (gdev-module-load-times '(((:lang python) . 0.0007)
+                                     ((:tools build) . 0.09)
+                                     ((:ui workbench) . 0.004)))
+           (before (copy-tree gdev-module-load-times))
+           (gdev-failed-modules '((:ui workbench (error "Prova di errore"))))
+           (name "*gdev-modules*")
+           (guide "*Guida del modulo :ui workbench*")
+           seen)
+      (unwind-protect
+          (save-window-excursion
+            (gdev-module-load-report)
+            (with-current-buffer name
+              (should buffer-read-only)
+              (cl-letf (((symbol-function 'gdev-describe-module)
+                         (lambda (category module) (push (list category module) seen))))
+                (dolist (row '(":tools build  ·  Attivo"
+                               ":ui workbench  ·  Caricamento fallito"
+                               ":lang python  ·  Attivo su richiesta"))
+                  (search-forward row)
+                  (button-activate (button-at (match-beginning 0)))))
+              (should (equal (nreverse seen) '((:tools build) (:ui workbench) (:lang python))))
+              (should (equal gdev-module-load-times before)))
+            (gdev-describe-module :ui 'workbench)
+            (with-current-buffer guide
+              (should (string-search "Caricamento fallito" (buffer-string)))
+              (should (string-search "Prova di errore" (buffer-string)))))
+        (dolist (file (list name guide))
+          (when-let* ((buf (get-buffer file))) (kill-buffer buf)))))))
 
 (ert-deftest gdev-test-state-db-migrates-on-article-session-read ()
   (gdev-test-db--profile
@@ -180,6 +215,222 @@
               (should (equal (gdev-scoped-options-session) '(("fill-column" . 91))))
               (should-not (gdev-session-db-exists-p "interrotta"))
               (should-not (file-exists-p (gdev-state-file "gdev-workspaces.eld"))))
+          (when-let* ((buffer (get-buffer name)))
+            (with-current-buffer buffer (set-buffer-modified-p nil))
+            (kill-buffer buffer)))))))
+
+(ert-deftest gdev-test-workspaces-restore-preserves-unrelated-tabs-and-drafts ()
+  "Una scheda già chiamata «A (bozze)» non prova che la bozza sia aperta."
+  (require 'gdev-workspaces)
+  (gdev-test-db--profile
+    (gdev-test--with-layout
+      (let* ((name (generate-new-buffer-name "Appunti da riprendere"))
+             (key (list 'bozza name))
+             (gdev-workspaces--session-active nil)
+             (gdev-drafts-hot-exit t)
+             (gdev-session-load-function #'gdev-workspaces-restore)
+             (gdev-session-save-function #'gdev-workspaces-save))
+        (unwind-protect
+            (progn
+              (gdev-session-db-save
+               (list :tabs (list (list :name "A" :files (list key)))
+                     :drafts (list (cons key (list :name name :modified t :text "Prima"))))
+               "corrente")
+              (tab-bar-rename-tab "A")
+              (tab-bar-new-tab)
+              (tab-bar-rename-tab "A (bozze)")
+              (call-interactively #'gdev-session-load)
+              (should (get-buffer name))
+              (should (= (length (tab-bar-tabs)) 3))
+              (should-not (member (gdev-workspace-state-get 'name) '("A" "A (bozze)")))
+              (with-current-buffer name
+                (should (equal (buffer-string) "Prima"))
+                (goto-char (point-max))
+                (insert " e dopo"))
+              ;; La stessa ripresa non deve duplicare la scheda o sostituire le modifiche.
+              (tab-bar-select-tab 1)
+              (call-interactively #'gdev-session-load)
+              (should (= (length (tab-bar-tabs)) 3))
+              (should (eq (window-buffer (gdev-layout-editor)) (get-buffer name)))
+              (call-interactively #'gdev-session-save)
+              (let ((saved (gdev-session-db-read "corrente")))
+                (should (equal (mapcar (lambda (tab) (plist-get tab :name))
+                                       (take 2 (plist-get saved :tabs)))
+                               '("A" "A (bozze)")))
+                (should (equal (plist-get (cdr (assoc key (plist-get saved :drafts))) :text)
+                               "Prima e dopo"))))
+          (when-let* ((buffer (get-buffer name)))
+            (with-current-buffer buffer (set-buffer-modified-p nil))
+            (kill-buffer buffer)))))))
+
+(ert-deftest gdev-test-workspaces-restore-does-not-match-a-renamed-draft-tab-twice ()
+  "Se il nome cambia, la scheda con bozza non vale anche per un secondo spazio."
+  (require 'gdev-workspaces)
+  (gdev-test-db--profile
+    (gdev-test--with-layout
+      (let* ((name (generate-new-buffer-name "Appunti da riprendere"))
+             (key (list 'bozza name))
+             (file (expand-file-name "lettura.txt" gdev-state-directory))
+             (gdev-workspaces--session-active nil))
+        (unwind-protect
+            (progn
+              (with-temp-file file (insert "Salvato"))
+              (gdev-session-db-save
+               (list :active 1 :tabs (list (list :name "A" :files (list file))
+                                           (list :name "B" :files (list key)))
+                     :drafts (list (cons key (list :name name :modified t :text "Prima"))))
+               "corrente")
+              (gdev-workspaces-restore)
+              (should (equal "B" (gdev-workspace-state-get 'name)))
+              (tab-bar-close-tab-by-name "A")
+              (tab-bar-rename-tab "A")
+              (with-current-buffer name (goto-char (point-max)) (insert " e dopo"))
+              (when-let* ((buffer (find-buffer-visiting file))) (kill-buffer buffer))
+              (let ((count (length (tab-bar-tabs))))
+                (dotimes (_ 2)
+                  (gdev-workspaces-restore)
+                  (should (find-buffer-visiting file))
+                  (should (= (length (tab-bar-tabs)) (1+ count)))
+                  (should (equal "A" (gdev-workspace-state-get 'name)))
+                  (should (eq (get-buffer name) (window-buffer (gdev-layout-editor))))))
+              (should (equal "Prima e dopo" (with-current-buffer name (buffer-string)))))
+          (when-let* ((buffer (find-buffer-visiting file))) (kill-buffer buffer))
+          (when-let* ((buffer (get-buffer name)))
+            (with-current-buffer buffer (set-buffer-modified-p nil))
+            (kill-buffer buffer)))))))
+
+(ert-deftest gdev-test-workspaces-restore-reopens-only-missing-drafts ()
+  "Una ripresa parziale riapre la bozza chiusa e riusa quella modificata."
+  (require 'gdev-workspaces)
+  (gdev-test-db--profile
+    (gdev-test--with-layout
+      (let* ((names (mapcar #'generate-new-buffer-name '("Aperta" "Chiusa")))
+             (keys (mapcar (lambda (name) (list 'bozza name)) names))
+             (gdev-workspaces--session-active nil))
+        (unwind-protect
+            (progn
+              (gdev-session-db-save
+               (list :tabs (list (list :name "Appunti" :files keys))
+                     :drafts (cl-loop for key in keys for name in names
+                                      collect (cons key (list :name name :modified t :text name))))
+               "corrente")
+              (gdev-workspaces-restore)
+              (with-current-buffer (car names) (erase-buffer) (insert "Modificata"))
+              (let ((count (length (tab-bar-tabs)))
+                    (original (get-buffer (car names))))
+                (dotimes (_ 3)
+                  (with-current-buffer (cadr names) (set-buffer-modified-p nil) (kill-buffer))
+                  (gdev-workspaces-restore)
+                  (should (= (length (tab-bar-tabs)) count))
+                  (should (eq (window-buffer (gdev-layout-editor)) original))
+                  (should (equal (with-current-buffer original (buffer-string)) "Modificata"))
+                  (should (equal (with-current-buffer (cadr names) (buffer-string)) (cadr names))))
+                (gdev-workspaces-save)
+                (should (length= (plist-get (gdev-session-db-read "corrente") :drafts) 2))
+                (dolist (name names)
+                  (with-current-buffer name (set-buffer-modified-p nil) (kill-buffer)))
+                (set-window-buffer (gdev-layout-editor) (gdev-layout-home-buffer))
+                (gdev-workspaces-restore)
+                (should (= (length (tab-bar-tabs)) count))
+                (should (memq (window-buffer (gdev-layout-editor)) (mapcar #'get-buffer names)))
+                (should (equal (with-current-buffer (car names) (buffer-string)) "Modificata"))))
+          (dolist (name names)
+            (when-let* ((buffer (get-buffer name)))
+              (with-current-buffer buffer (set-buffer-modified-p nil))
+              (kill-buffer buffer))))))))
+
+(ert-deftest gdev-test-workspaces-save-restore-keeps-draft-identities ()
+  "Salvataggi espliciti e periodici non moltiplicano schede e bozze."
+  (require 'gdev-workspaces)
+  (gdev-test-db--profile
+    (gdev-test--with-layout
+      (let* ((gdev-workspaces--session-active nil)
+             (gdev-workspaces--checkpoint-signature nil)
+             (gdev-workspaces--checkpoint-file nil)
+             (gdev-workspaces--checkpoint-cache nil)
+             (gdev-drafts-hot-exit t)
+             (initial (buffer-list))
+             (draft (generate-new-buffer "Appunti da conservare")))
+        (unwind-protect
+            (progn
+              (tab-bar-rename-tab "In uso")
+              (tab-bar-new-tab)
+              (tab-bar-rename-tab "Articolo")
+              (set-window-buffer (gdev-layout-editor) draft)
+              (with-current-buffer draft
+                (gdev-layout-mark-document)
+                (insert "Introduzione"))
+              (dolist (save '(gdev-workspaces-save gdev-workspaces-checkpoint gdev-workspaces-save))
+                (funcall save)
+                (with-current-buffer draft (insert "."))
+                (tab-bar-select-tab 1)
+                (gdev-workspaces-restore)
+                (should (length= (tab-bar-tabs) 2))
+                (should (eq (window-buffer (gdev-layout-editor)) draft))
+                (should (equal (cl-set-difference (mapcar #'car (gdev-workspaces--drafts)) initial)
+                               (list draft))))
+              (should (equal (with-current-buffer draft (buffer-string)) "Introduzione...")))
+          (dolist (entry (gdev-workspaces--drafts))
+            (unless (memq (car entry) initial)
+              (with-current-buffer (car entry) (set-buffer-modified-p nil) (kill-buffer)))))))))
+
+(ert-deftest gdev-test-workspaces-legacy-import-keeps-draft-identities ()
+  "La prima lettura del vecchio formato acquisisce la generazione SQLite."
+  (require 'gdev-workspaces)
+  (gdev-test-db--profile
+    (gdev-test--with-layout
+      (let* ((name (generate-new-buffer-name "Nota importata"))
+             (key (list 'bozza name))
+             (initial (buffer-list))
+             (gdev-workspaces--session-active nil))
+        (unwind-protect
+            (progn
+              (gdev-write-state-data
+               (gdev-state-file "gdev-workspaces.eld")
+               (list :version 1 :tabs (list (list :name "Nota" :files (list key)))
+                     :drafts (list (cons key (list :name name :modified t :text "Prima")))))
+              (gdev-workspaces-restore)
+              (let ((count (length (tab-bar-tabs)))
+                    (original (get-buffer name)))
+                (with-current-buffer original (goto-char (point-max)) (insert " e dopo"))
+                (gdev-workspaces-restore)
+                (should (= (length (tab-bar-tabs)) count))
+                (should (eq (window-buffer (gdev-layout-editor)) original))
+                (should (equal (with-current-buffer original (buffer-string)) "Prima e dopo"))))
+          (dolist (entry (gdev-workspaces--drafts))
+            (unless (memq (car entry) initial)
+              (with-current-buffer (car entry) (set-buffer-modified-p nil) (kill-buffer)))))))))
+
+(ert-deftest gdev-test-workspaces-restore-recovers-unlinked-drafts ()
+  "Recupera anche una bozza il cui riferimento di spazio è andato perduto."
+  (require 'gdev-workspaces)
+  (gdev-test-db--profile
+    (gdev-test--with-layout
+      (let* ((name (generate-new-buffer-name "Bozza scollegata"))
+             (key (list 'bozza name))
+             (gdev-workspaces--session-active nil)
+             (gdev-drafts-hot-exit t))
+        (unwind-protect
+            (progn
+              (gdev-session-db-save
+               (list :tabs (list (list :name "Progetto" :files (list key)))
+                     :drafts (list (cons key (list :name name :modified t :text "Unica copia"))))
+               "corrente")
+              (gdev-state-db-with (db t) (sqlite-execute db "DELETE FROM documento_spazio"))
+              (let ((before (gdev-session-db-read "corrente")))
+                (cl-letf (((symbol-function 'gdev-session-db-resume)
+                           (lambda (&rest _) (user-error "Ripristino interrotto"))))
+                  (should-error (gdev-workspaces-restore) :type 'user-error))
+                (should-not (get-buffer name))
+                (should (equal before (gdev-session-db-read "corrente"))))
+              (gdev-workspaces-restore)
+              (should (get-buffer name))
+              (should (equal (with-current-buffer name (buffer-string)) "Unica copia"))
+              (gdev-workspaces-save)
+              (let ((saved (gdev-session-db-read "corrente")))
+                (should (gethash key (gdev-workspaces--referenced-files (plist-get saved :tabs))))
+                (should (equal (plist-get (cdr (assoc key (plist-get saved :drafts))) :text)
+                               "Unica copia"))))
           (when-let* ((buffer (get-buffer name)))
             (with-current-buffer buffer (set-buffer-modified-p nil))
             (kill-buffer buffer)))))))
@@ -371,6 +622,96 @@
       (should (gdev-module-p :editor 'format '+prova))
       (should (gdev-module-p :lang 'rust))
       (should (eq (caar (last gdev-modules)) :config)))))
+
+(ert-deftest gdev-test-state-db-disabled-language-stays-off-in-files-and-projects ()
+  "Disattiva prevale sia sul modello sia su file e cartelle."
+  (require 'gdev-project-types)
+  (gdev-test-db--profile
+    (let ((gdev-modules nil) (gdev-module-load-times nil)
+          (gdev-project-languages nil) (load-path (copy-sequence load-path))
+          (gdev-user-directory (expand-file-name "privato/" gdev-state-directory)))
+      (dolist (name '("go" "python"))
+        (gdev-state-db-set "moduli" "" (concat ":lang/" name) 'disattivato))
+      (gdev-modules-load-selection t)
+      (dolist (language '(go python))
+        (should-not (assq language gdev-auto-modules-catalogue))
+        (should-not (gdev-module-p :lang language))
+        (should-not (gdev-auto-modules-acquire :lang language))
+        (with-temp-buffer
+          (gdev-auto-modules--call-mode language #'fundamental-mode)
+          (should-not (gdev-module-status :lang language))))
+      (with-temp-file (expand-file-name "go.mod" gdev-state-directory))
+      (with-temp-file (expand-file-name "pyproject.toml" gdev-state-directory))
+      (should-not (gdev-project-build-marked-p gdev-state-directory))
+      (gdev-auto-modules-call-for-project
+       gdev-state-directory
+       (lambda ()
+         (should-not (gdev-module-status :lang 'python))
+         (should-not (gdev-module-status :lang 'go))))
+      (gdev-state-db-set "moduli" "" ":lang/go" '(attivo))
+      (should-not (gdev-project-language-provider gdev-state-directory))
+      (gdev-modules-load-selection t)
+      (should (eq 'go (gdev-project-language-provider gdev-state-directory)))
+      (should (gdev-module-p :lang 'go)))))
+
+(ert-deftest gdev-test-state-db-enable-defaults-preserves-user-choices ()
+  (gdev-test-db--profile
+    (let ((gdev-modules nil) (load-path (copy-sequence load-path))
+          (gdev-user-directory (expand-file-name "privato/" gdev-state-directory))
+          (initial ";;; init.el --- Profilo di prova -*- lexical-binding: t; -*-\n(gdev! :ui popup :editor (format +privato) :config default)"))
+      (make-directory gdev-user-directory t)
+      (with-temp-file (gdev-user-file "init.el") (insert initial))
+      (should-not (gdev-modules-profile-summary))
+      (gdev-state-db-set "moduli" "" ":lang/cc" 'disattivato)
+      (gdev-modules-load-selection t)
+      (should-not (gdev-module-p :completion 'corfu))
+      (let ((added (gdev-modules-enable-defaults)))
+        (should (member ":completion/corfu" added))
+        (should-not (member ":ui/workbench" added))
+        (should-not (member ":lang/cc" added)))
+      (let ((summary (gdev-modules-profile-summary)))
+        (should (string-search ":lang/cc  disattivato" summary))
+        (should (string-search ":completion/corfu  attivo" summary))
+        (should-not (string-search ":editor/format" summary)))
+      (gdev-modules-load-selection t)
+      (should (gdev-module-p :completion 'corfu))
+      (should (gdev-module-p :editor 'format '+privato))
+      (should-not (gdev-module-p :lang 'cc))
+      (should-not (gdev-modules-enable-defaults))
+      (should (equal (gdev-read-file-contents (gdev-user-file "init.el")) initial))
+      (should (eq (caar (last gdev-modules)) :config)))))
+
+(ert-deftest gdev-test-state-db-enable-defaults-keeps-template-order ()
+  "Il completamento da zero o da un sottoinsieme segue il modello."
+  (gdev-test-db--profile
+    (let ((gdev-modules nil) (load-path (copy-sequence load-path))
+          (gdev-user-directory (expand-file-name "privato/" gdev-state-directory)))
+      (make-directory gdev-user-directory t)
+      (with-temp-file (gdev-user-file "init.el")
+        (insert ";;; -*- lexical-binding: t; -*-\n(gdev!)"))
+      (gdev-modules-enable-defaults)
+      (gdev-modules-load-selection t)
+      (should (equal gdev-modules (gdev-modules--template)))
+      (let ((gdev-modules '((:ui workbench) (:editor format +privato) (:config default))))
+        (should (equal (gdev-modules--merge-extras '((:lang python) (:completion corfu)))
+                       '((:completion corfu) (:ui workbench) (:editor format +privato)
+                         (:lang python) (:config default)))))
+      (let ((gdev-modules '((:lang go) (:editor format) (:config default))))
+        (should (equal (gdev-modules--merge-extras '((:completion corfu)))
+                       '((:completion corfu) (:lang go) (:editor format) (:config default))))))))
+
+(ert-deftest gdev-test-state-db-enable-defaults-rolls-back-as-a-group ()
+  (gdev-test-db--profile
+    (let ((gdev-modules '((:config default)))
+          (write (symbol-function 'gdev-state-db--put))
+          (count 0))
+      (cl-letf (((symbol-function 'gdev-state-db--put)
+                 (lambda (&rest args)
+                   (if (= (cl-incf count) 2) (error "Scrittura interrotta")
+                     (apply write args)))))
+        (should-error (gdev-modules-enable-defaults)))
+      (should (= count 2))
+      (should-not (gdev-state-db-entries "moduli" "")))))
 
 (ert-deftest gdev-test-state-db-custom-migration-and-late-option ()
   (require 'gdev-custom-db)

@@ -232,6 +232,47 @@
     (should (string-match-p "class=\"voce1\"" html))
     (should (string-match-p "class=\"voce2\"" html))))
 
+(ert-deftest gdev-test-forks-sly-eval-tolerates-closed-source ()
+  "Una risposta tardiva non tenta di selezionare un buffer già chiuso."
+  (require 'sly)
+  (dolist (close '(nil t))
+    (let ((source (generate-new-buffer " *gdev-sly*")) reply result)
+      (unwind-protect
+          (cl-letf (((symbol-function 'sly-dispatch-event)
+                     (lambda (event &rest _) (setq reply (nth 4 event)))))
+            (with-current-buffer source
+              (sly-eval-async '(+ 1 2)
+                (lambda (n) (setq result (cons n (current-buffer)))) "CL-USER"))
+            (when close (kill-buffer source))
+            (with-temp-buffer
+              (let ((receiver (current-buffer)))
+                (save-current-buffer (funcall reply '(:ok 3)))
+                (should (equal (cons 3 (if close receiver source)) result)))))
+        (when (buffer-live-p source) (kill-buffer source))))))
+
+(ert-deftest gdev-test-forks-sly-print-stays-in-source ()
+  "Una risposta tardiva non scrive nel buffer di comunicazione di SLY."
+  (require 'sly)
+  (dolist (close '(nil t))
+    (let ((source (generate-new-buffer " *gdev-sly-print*")) reply)
+      (unwind-protect
+          (cl-letf (((symbol-function 'sly-dispatch-event)
+                     (lambda (event &rest _) (setq reply (nth 4 event)))))
+            (with-current-buffer source
+              (lisp-mode)
+              (insert "(+ 1 2)")
+              (call-interactively #'sly-eval-print-last-expression))
+            (when close (kill-buffer source))
+            (with-temp-buffer
+              (lisp-mode)
+              (insert "0000")
+              (save-current-buffer (funcall reply '(:ok ("" "3"))))
+              (should (equal "0000" (buffer-string))))
+            (unless close
+              (with-current-buffer source
+                (should (string-match-p "=> 3" (buffer-string))))))
+        (when (buffer-live-p source) (kill-buffer source))))))
+
 (ert-deftest gdev-test-forks-sly-completion-fills-a-displayed-window-before-resizing ()
   (require 'sly)
   (save-window-excursion
@@ -281,6 +322,83 @@
         (setf (headers request) (and credentials (list (cons :AUTHORIZATION (cons 'basic credentials)))))
         (funcall wrapper request)))
     (should (equal '(accepted invalid missing) called))))
+
+(defvar x509-mode-map)
+
+(ert-deftest gdev-test-forks-x509-arguments-preserve-values ()
+  "Cambiare la codifica non altera il percorso o gli argomenti vuoti."
+  (require 'x509-mode)
+  (dolist (args '("x509 -in \"dati  locali.pem\" -passin \"\""
+                  "x509 -inform PEM -in \"dati  locali.pem\" -passin \"\""))
+    (should (equal (split-string-and-unquote (x509--add-inform-spec args "DER"))
+                   '("x509" "-inform" "DER" "-in" "dati  locali.pem" "-passin" ""))))
+  (should (equal (x509--add-inform-spec "pkeyparam -text" "PEM") "pkeyparam -text")))
+
+(ert-deftest gdev-test-forks-x509-p12-cleans-up-after-start-error ()
+  "Il segreto resta fuori dagli argomenti e viene pulito anche in caso di errore."
+  (require 'x509-mode)
+  (let* ((key "X509_MODE_PKCS12_PASSWORD")
+         (process-environment (copy-sequence process-environment))
+         (value (copy-sequence "dato-di-prova"))
+         argv child destination)
+    (setenv key "valore precedente")
+    (with-temp-buffer
+      (unwind-protect
+          (cl-letf (((symbol-function 'call-process-region)
+                     (lambda (_start _end _cmd _delete target _display &rest args)
+                       (setq destination target argv args child (getenv key))
+                       (signal 'file-missing '("programma di prova assente")))))
+            (should-error (x509-viewp12 value) :type 'file-missing)
+            (should-not (buffer-live-p destination))
+            (should (equal (getenv key) "valore precedente"))
+            (should (equal argv '("pkcs12" "-noenc" "-passin" "env:X509_MODE_PKCS12_PASSWORD")))
+            (should (equal child "dato-di-prova"))
+            (should (seq-every-p #'zerop value)))
+        (when (buffer-live-p destination) (kill-buffer destination))))))
+
+(ert-deftest gdev-test-forks-x509-asn1-mixed-offsets ()
+  "Il calcolo usa il comando precedente per determinare la base assoluta."
+  (require 'x509-mode)
+  (with-temp-buffer
+    (insert "    0:d=0  hl=2 l=   4 prim: BIT STRING\n")
+    (goto-char (point-min))
+    (setq-local x509--shadow-buffer nil)
+    (setq-local x509--x509-asn1-mode-shadow-arguments "asn1parse")
+    (cl-letf (((symbol-function 'x509--generic-view) #'ignore))
+      (dolist (commands '(("-strparse" "-offset" 2) ("-offset" "-strparse" 5)))
+        (setq-local x509--x509-asn1-mode-offset-stack (list (list (car commands) (nth 2 commands) 3 1)))
+        (x509--asn1-offset-strparse (cadr commands))
+        (should (= (x509--asn1-get-absolute-offset) 8))))))
+
+(ert-deftest gdev-test-forks-x509-dwim-finds-first-recognized-block ()
+  "Da un preambolo si apre il primo certificato e il punto resta al suo posto."
+  (require 'x509-mode)
+  (with-temp-buffer
+    (insert "Testo\n-----BEGIN IGNORATO-----\n-----END IGNORATO-----\n"
+            "-----BEGIN CERTIFICATE-----\nAA==\n-----END CERTIFICATE-----\n")
+    (goto-char (point-min))
+    (cl-letf (((symbol-function 'x509--do-dwim)
+               (lambda (region) (and region (x509--pem-region-type)))))
+      (should (equal "CERTIFICATE" (x509-dwim)))
+      (should (= (point-min) (point))))))
+
+(ert-deftest gdev-test-forks-x509-swoop-preserves-view-map ()
+  "La vista multipla disabilita i comandi solo nella sua mappa locale."
+  (require 'x509-mode)
+  (save-window-excursion
+    (with-temp-buffer
+      (insert "-----BEGIN CERTIFICATE-----\nAA==\n-----END CERTIFICATE-----\n")
+      (let ((x509-mode-map (copy-keymap x509-mode-map)) result)
+        (unwind-protect
+            (cl-letf (((symbol-function 'x509--do-dwim)
+                       (lambda (_)
+                         (with-current-buffer (generate-new-buffer " *certificato*")
+                           (insert "Dati\n") (x509-mode) (current-buffer)))))
+              (setq result (x509-swoop))
+              (should (buffer-live-p result))
+              (should-not (lookup-key (current-local-map) (kbd "n")))
+              (should (eq (lookup-key x509-mode-map (kbd "n")) #'x509-dwim-next)))
+          (when (buffer-live-p result) (kill-buffer result)))))))
 
 (provide 'gdev-forks-test)
 ;;; gdev-forks-test.el ends here

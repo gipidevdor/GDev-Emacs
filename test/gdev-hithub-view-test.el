@@ -306,10 +306,22 @@ Le risposte si consegnano con `reply'; `requests' elenca gli argomenti."
     (should (equal (mapcar #'caddr (gdev-git--badges summary))
                    '("1 conflitto" "2 nell'indice" "2 da preparare" "1 non tracciato"
                      "2 da inviare" "1 da scaricare")))
-    ;; Una sola azione principale: con modifiche nell'indice è «Registra».
+    (with-temp-buffer
+      (gdev-git--insert-header-text summary 800)
+      (goto-char (point-min))
+      (search-forward "1 conflitto")
+      (should (memq 'gdev-ui-status-error (get-text-property (1- (point)) 'font-lock-face)))
+      (search-forward "Differenze")
+      (should (memq 'gdev-ui-action-primary (get-text-property (1- (point)) 'font-lock-face)))
+      (should (eq (get-text-property (1- (point)) 'gdev-ui-command) 'magit-diff))
+      ;; La categoria non deve sostituire la faccia ricostruita da Font Lock.
+      (let ((type (button-type (button-at (1- (point))))))
+        (should (button-type-get type 'follow-link))
+        (should-not (button-type-get type 'face))))
+    ;; Se restano conflitti, prima si esaminano le differenze.
     (let ((primary (seq-filter (lambda (action) (plist-get (nthcdr 4 action) :primary))
                                (gdev-git--actions summary))))
-      (should (equal (mapcar #'caddr primary) '("Registra"))))
+      (should (equal (mapcar #'caddr primary) '("Differenze"))))
     (let ((clean (gdev-git--summary '("# branch.head main" "# branch.ab +1 -0"))))
       (should (equal (mapcar #'caddr (gdev-git--badges clean)) '("1 da inviare")))
       (should (equal (mapcar #'caddr (seq-filter (lambda (action) (plist-get (nthcdr 4 action) :primary))
@@ -318,6 +330,70 @@ Le risposte si consegnano con `reply'; `requests' elenca gli argomenti."
     (should (equal (mapcar #'caddr (gdev-git--badges (gdev-git--summary '("# branch.head main"))))
                    '("Albero di lavoro pulito")))
     (should-not (plist-get (gdev-git--summary '("# branch.head (detached)")) :branch))))
+
+(ert-deftest gdev-test-hit-header-focuses-the-next-available-action ()
+  "Un conflitto non suggerisce un commit e una divergenza non suggerisce un invio."
+  (load (gdev-module-file :tools 'git ".el") nil t t)
+  (pcase-dolist (`(,expected . ,lines)
+                 '((magit-diff "u UU N... a" "1 M. N... b")
+                   (magit-commit "1 M. N... a")
+                   (magit-diff "1 .M N... a" "# branch.ab +1 -0")
+                   (magit-log "# branch.ab +2 -1")
+                   (magit-push "# branch.ab +2 -0")
+                   (magit-pull "# branch.ab +0 -1")))
+    (let ((actions (gdev-git--actions (gdev-git--summary lines))))
+      (should (equal (mapcar #'cadddr (seq-filter (lambda (item) (plist-get (nthcdr 4 item) :primary))
+                                                  actions))
+                     (list expected))))))
+
+(ert-deftest gdev-test-hit-header-separates-identity-state-and-unavailable-status ()
+  "L’assenza di dati non deve apparire come un archivio pulito."
+  (load (gdev-module-file :tools 'git ".el") nil t t)
+  (with-temp-buffer
+    (let ((default-directory "/tmp/GDev/"))
+      (gdev-git--insert-header-text (gdev-git--summary '("# branch.head main" "# branch.upstream origin/main"
+                                                         "u UU N... a")) 10000)
+      (goto-char (point-min))
+      (should (search-forward "GDev" (line-end-position) t))
+      (should (search-forward "main → origin/main" (line-end-position) t))
+      (forward-line)
+      (should (search-forward "1 conflitto" (line-end-position) t))
+      (should (eq (get-text-property (1- (point)) 'face) 'gdev-ui-status-error))
+      (erase-buffer)
+      (gdev-git--insert-header-text (gdev-git--summary nil) 10000)
+      (should (string-match-p "Stato non disponibile" (buffer-string)))
+      (should-not (string-match-p "pulito\\|scollegata" (buffer-string))))))
+
+(ert-deftest gdev-test-hit-header-preserves-each-window-action ()
+  "Due finestre conservano azioni distinte al cambio di larghezza e di tema."
+  (load (gdev-module-file :tools 'git ".el") nil t t)
+  (let ((width 10000))
+    (cl-letf (((symbol-function 'magit-git-lines) (lambda (&rest _) '("# branch.head main")))
+              ((symbol-function 'gdev-ui-buffer-pixel-width) (lambda (&rest _) width))
+              ((symbol-function 'magit-refresh-buffer)
+               (lambda () (erase-buffer) (gdev-git--insert-header))))
+      (save-window-excursion
+        (delete-other-windows)
+        (with-temp-buffer
+          (let ((one (selected-window))
+                (two (split-window-below)))
+            (set-window-buffer one (current-buffer))
+            (set-window-buffer two (current-buffer))
+            (gdev-git--insert-header)
+            (set-window-point one (text-property-any (point-min) (point-max) 'gdev-ui-command 'magit-pull))
+            (set-window-point two (text-property-any (point-min) (point-max) 'gdev-ui-command 'magit-log))
+            (dolist (limit (list (gdev-ui-string-pixel-width "Cercare") 10000 nil))
+              (if limit
+                  (progn
+                    (setq width limit)
+                    (set-buffer-modified-p (= limit 10000))
+                    (gdev-git--rewrap-header one)
+                    (should (eq (buffer-modified-p) (= limit 10000))))
+                (setq-local gdev-git--theme-stale t)
+                (gdev-git--refresh-stale (current-buffer)))
+              (should (eq (selected-window) one))
+              (should (eq (get-text-property (window-point one) 'gdev-ui-command) 'magit-pull))
+              (should (eq (get-text-property (window-point two) 'gdev-ui-command) 'magit-log)))))))))
 
 (ert-deftest gdev-test-hit-header-follows-the-narrowest-window ()
   "L'intestazione si ridispone senza rieseguire git e lascia al loro posto le sezioni."

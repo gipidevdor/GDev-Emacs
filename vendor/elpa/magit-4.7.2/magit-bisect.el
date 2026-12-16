@@ -220,7 +220,7 @@ In that case it behaves like \"git bisect start; git bisect run\"."
 (defun magit-git-bisect (subcommand &optional args no-assert)
   (unless (or no-assert (magit-bisect-in-progress-p))
     (user-error "Not bisecting"))
-  (message "Bisecting...")
+  (message "Ricerca binaria in corso…")
   (magit-with-toplevel
     (magit-run-git-async "bisect" subcommand args))
   (set-process-sentinel
@@ -241,7 +241,7 @@ In that case it behaves like \"git bisect start; git bisect run\"."
                    (expand-file-name "BISECT_CMD_OUTPUT" (magit-gitdir))
                  (insert output)))))
          (magit-refresh))
-       (message "Bisecting...done")))))
+       (message "Ricerca binaria completata")))))
 
 ;;; Sections
 
@@ -257,10 +257,9 @@ In that case it behaves like \"git bisect start; git bisect run\"."
     (let* ((lines
             (or (magit-file-lines
                  (expand-file-name "BISECT_CMD_OUTPUT" (magit-gitdir)))
-                (list "Bisecting: (no saved bisect output)"
-                      "It appears you have invoked \"git bisect\" from a shell."
-                      "There is nothing wrong with that, we just cannot display"
-                      "anything useful here.  Consult the shell output instead.")))
+                (list "Ricerca binaria senza risultati salvati"
+                      "Se hai eseguito «git bisect» da un terminale,"
+                      "consulta i risultati in quel terminale.")))
            (done-re "^\\([a-z0-9]\\{40,\\}\\) is the first bad commit$")
            (bad-line (or (and (string-match done-re (car lines))
                               (pop lines))
@@ -278,7 +277,7 @@ In that case it behaves like \"git bisect start; git bisect run\"."
   "While bisecting, insert section visualizing the bisect state."
   (when (magit-bisect-in-progress-p)
     (magit-insert-section (bisect-view)
-      (magit-insert-heading t "Bisect Rest")
+      (magit-insert-heading t "Commit ancora da verificare")
       (magit-git-wash (apply-partially #'magit-log-wash-log 'bisect-vis)
         "bisect" "visualize" "git" "log"
         "--format=%h%x00%D%x00%s" "--decorate=full"
@@ -290,7 +289,7 @@ In that case it behaves like \"git bisect start; git bisect run\"."
   "While bisecting, insert section logging bisect progress."
   (when (magit-bisect-in-progress-p)
     (magit-insert-section (bisect-log)
-      (magit-insert-heading t "Bisect Log")
+      (magit-insert-heading t "Cronologia della ricerca binaria")
       (magit-git-wash #'magit-wash-bisect-log "bisect" "log")
       (insert ?\n))))
 

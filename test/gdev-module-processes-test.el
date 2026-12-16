@@ -168,7 +168,10 @@
 (ert-deftest gdev-test-module-processes-jupyter-keeps-project-and-kernel-identity ()
   "Progetti omonimi e kernel diversi hanno console distinte; la radice si riusa."
   (gdev-test-module-processes--with-root
-    (gdev-test-module-processes--program root "jupyter" "exec cat")
+    (setq-local process-environment (copy-sequence process-environment))
+    (setenv "GDEV_TEST_JUPYTER_ENV" "progetto")
+    (gdev-test-module-processes--program
+     root "jupyter" "printf 'ambiente=%s!\\n' \"$GDEV_TEST_JUPYTER_ENV\"\nexec cat")
     (let ((first-root (expand-file-name "a/stesso/" root))
           (second-root (expand-file-name "b/stesso/" root))
           buffers project)
@@ -182,6 +185,9 @@
               (let ((first (current-buffer)) (process (get-buffer-process (current-buffer))))
                 (push first buffers)
                 (should (process-live-p process))
+                (gdev-test-module-processes--wait
+                 (lambda () (with-current-buffer first (string-match-p "ambiente=.*!" (buffer-string)))))
+                (should (string-match-p "ambiente=progetto!" (buffer-string)))
                 (setq project second-root)
                 (gdev-jupyter-console "python3")
                 (push (current-buffer) buffers)
@@ -197,6 +203,80 @@
         (dolist (buffer buffers)
           (when-let* ((process (get-buffer-process buffer))) (delete-process process))
           (when (buffer-live-p buffer) (kill-buffer buffer)))))))
+
+(defvar gdev-kubernetes-context)
+
+(ert-deftest gdev-test-module-processes-tools-check-before-prompt ()
+  "Senza strumenti, azioni e menu indicano il rimedio prima di chiedere dati."
+  (gdev-test-module-processes--with-root
+    (dolist (module '(kubernetes terraform))
+      (load (gdev-module-file :tools module ".el") nil t t))
+    (with-temp-file "main.tf" (insert "# prova\n"))
+    (let ((gdev-kubernetes-context "originale"))
+      (cl-letf (((symbol-function 'gdev-executable-in) (lambda (_program _directory) nil))
+                ((symbol-function 'gdev-project-root) (lambda () root))
+                ((symbol-function 'gdev-compile) (lambda (&rest _) (ert-fail "Avvio inatteso")))
+                ((symbol-function 'read-string) (lambda (&rest _) (ert-fail "Domanda inattesa")))
+                ((symbol-function 'read-file-name) (lambda (&rest _) (ert-fail "Richiesta di file inattesa")))
+                ((symbol-function 'completing-read) (lambda (&rest _) (ert-fail "Scelta inattesa"))))
+        (dolist (group '(("kubectl" gdev-kubernetes-select-context
+                          gdev-kubernetes-resources gdev-kubernetes-logs)
+                         ("jupyter" gdev-jupyter-console)
+                         ("terraform" gdev-terraform-validate gdev-terraform-plan)))
+          (dolist (command (cdr group))
+            (ert-info ((symbol-name command))
+              (let ((failure (should-error (call-interactively command) :type 'user-error)))
+                (should (string-match-p (car group) (error-message-string failure)))
+                (should (string-match-p "Installa" (error-message-string failure)))))))
+        (should (equal "originale" gdev-kubernetes-context))))
+    ;; `read-file-name' deve precedere la verifica del programma sulla macchina
+    ;; di origine. Se manca, la richiesta della destinazione è superflua.
+    (let ((source "/ssh:esempio.invalid:/dati/prova.ipynb") requested checked)
+      (cl-letf (((symbol-function 'read-file-name)
+                 (lambda (&rest _) (should-not requested) (setq requested source)))
+                ((symbol-function 'gdev-executable-in)
+                 (lambda (_program directory) (setq checked directory) nil)))
+        (let ((failure (should-error (call-interactively #'gdev-jupyter-execute-notebook)
+                                     :type 'user-error)))
+          (should (equal requested source))
+          (should (equal checked (file-name-directory source)))
+          (should (string-match-p "Installa Jupyter" (error-message-string failure))))))))
+
+(ert-deftest gdev-test-module-processes-kubernetes-keeps-context-until-selection ()
+  "Un elenco vuoto, un errore e una scelta vuota lasciano il contesto intatto."
+  (gdev-test-module-processes--with-root
+    (load (gdev-module-file :tools 'kubernetes ".el") nil t t)
+    (let ((gdev-kubernetes-context "originale"))
+      (dolist (body '("exit 0" "exit 1"))
+        (gdev-test-module-processes--program root "kubectl" body)
+        (should-error (call-interactively #'gdev-kubernetes-select-context) :type 'user-error)
+        (should (equal "originale" gdev-kubernetes-context)))
+      (setq-local process-environment (copy-sequence process-environment))
+      (setenv "KUBECONFIG" "config-del-progetto")
+      (gdev-test-module-processes--program
+       root "kubectl" "test \"$KUBECONFIG\" = config-del-progetto || exit 1\nprintf 'primo\\nsecondo\\n'")
+      (cl-letf (((symbol-function 'completing-read) (lambda (&rest _) "")))
+        (should-error (call-interactively #'gdev-kubernetes-select-context) :type 'user-error)
+        (should (equal "originale" gdev-kubernetes-context)))
+      (cl-letf (((symbol-function 'completing-read)
+                 (lambda (_prompt collection &rest _)
+                   (should (equal collection '("primo" "secondo")))
+                   "secondo")))
+        (call-interactively #'gdev-kubernetes-select-context)
+        (should (equal "secondo" gdev-kubernetes-context))))))
+
+(ert-deftest gdev-test-module-processes-jupyter-rejects-invalid-copy-before-running ()
+  "Rifiuta input estranei, alias dell’originale e destinazioni su un altro host."
+  (gdev-test-module-processes--with-root
+    (gdev-test-module-processes--program root "jupyter" "exit 1")
+    (with-temp-file "source.ipynb" (insert "{}"))
+    (with-temp-file "note.txt" (insert "testo"))
+    (make-symbolic-link "source.ipynb" "alias.ipynb")
+    (cl-letf (((symbol-function 'gdev-compile) (lambda (&rest _) (ert-fail "Avvio inatteso"))))
+      (should-error (gdev-jupyter-execute-notebook "note.txt" "out.ipynb") :type 'user-error)
+      (should-error (gdev-jupyter-execute-notebook "source.ipynb" "alias.ipynb") :type 'user-error)
+      (should-error (gdev-jupyter-execute-notebook "source.ipynb" "/ssh:esempio.invalid:/out.ipynb")
+                    :type 'user-error))))
 
 (provide 'gdev-module-processes-test)
 ;;; gdev-module-processes-test.el ends here

@@ -113,13 +113,20 @@ Gli intervalli tra coppie di checkpoint possono essere inclusivi e annidati."
   (file-name-directory (file-truename (or load-file-name buffer-file-name)))
   "La copia di lavoro (checkout) di GDev-Emacs: solo configurazione, in Git.")
 
+(defun gdev--environment-directory (name)
+  "Restituisci la cartella indicata da NAME, oppure nil se assente o vuota."
+  ;; Espandere la stringa vuota selezionerebbe la cartella di lavoro e
+  ;; `gdev-make-private-directory' ne cambierebbe i permessi.
+  (when-let* ((value (getenv name)) ((not (equal value ""))))
+    (file-name-as-directory (expand-file-name value))))
+
 (defun gdev--xdg-directory (environment-variable fallback leaf)
-  "Restituisce LEAF in $ENVIRONMENT-VARIABLE, o in FALLBACK se non impostata."
+  "Restituisce LEAF in $ENVIRONMENT-VARIABLE, o in FALLBACK se assente o vuota."
   (file-name-as-directory
-   (expand-file-name leaf (or (getenv environment-variable)
-                              (if (eq system-type 'windows-nt)
-                                  (getenv "LOCALAPPDATA")
-                                fallback)))))
+   (expand-file-name leaf (or (gdev--environment-directory environment-variable)
+                              (and (eq system-type 'windows-nt)
+                                   (gdev--environment-directory "LOCALAPPDATA"))
+                              fallback))))
 
 (defconst gdev-active-profile
   (when-let* ((name (getenv "GDEV_PROFILE")))
@@ -138,23 +145,20 @@ Gli intervalli tra coppie di checkpoint possono essere inclusivi e annidati."
 
 (defconst gdev-state-directory
   (gdev--profile-directory
-   (or (and (getenv "GDEV_STATE_DIR")
-            (file-name-as-directory (expand-file-name (getenv "GDEV_STATE_DIR"))))
+   (or (gdev--environment-directory "GDEV_STATE_DIR")
        (gdev--xdg-directory "XDG_STATE_HOME" "~/.local/state" "gdev-emacs")))
   "Cartella dei dati di Emacs: pacchetti, cache, cronologia, codice nativo.
 Contiene anche preferenze, sessioni e bozze. Salvale prima di rimuoverla. Imposta
 GDEV_STATE_DIR per un'istanza isolata (test, CI, esperimenti).")
 
 (defconst gdev-tools-directory
-  (or (and (getenv "GDEV_TOOLS_DIR")
-           (file-name-as-directory (expand-file-name (getenv "GDEV_TOOLS_DIR"))))
+  (or (gdev--environment-directory "GDEV_TOOLS_DIR")
       (gdev--xdg-directory "XDG_DATA_HOME" "~/.local/share" "gdev-emacs"))
   "Programmi esterni di supporto, installati dallo script di preparazione.")
 
 (defconst gdev-user-directory
   (gdev--profile-directory
-   (or (and (getenv "GDEV_USER_DIR")
-            (file-name-as-directory (expand-file-name (getenv "GDEV_USER_DIR"))))
+   (or (gdev--environment-directory "GDEV_USER_DIR")
        (gdev--xdg-directory "XDG_CONFIG_HOME" "~/.config" "gdev")))
   "Configurazione privata: init.el (moduli), packages.el, config.el.
 Sta fuori dalla copia di lavoro: aggiornare GDev non la tocca mai e può

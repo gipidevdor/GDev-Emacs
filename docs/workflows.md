@@ -108,9 +108,11 @@ locali ancora modificate, comprese quelle aggiornate dopo l'ultimo checkpoint.
 Dopo un arresto anomalo le bozze restano nel salvataggio della sessione finché
 non le riprendi: se inizi a lavorare senza riprenderle, GDev le conserva a parte
 prima di sostituire il salvataggio, e **File › Sessione › Riprendi la sessione
-interrotta** (`C-c q L`) le riporta. Una scheda salvata con bozze non viene
-assorbita da una già aperta con lo stesso nome: si ripristina accanto, con la
-dicitura «(bozze)».
+interrotta** (`C-c q L`) le riporta. Se il nome della scheda è già in uso,
+GDev apre le bozze in una scheda con il suffisso «(bozze)» o «(bozze 2)»,
+continuando a numerare finché trova un nome libero. Ripetendo il ripristino
+della stessa istantanea ritrovi le bozze aperte con le modifiche successive.
+Le bozze rimaste senza una scheda di origine si aprono in **Bozze recuperate**.
 **File › Sessione › Chiudi la finestra di Emacs** (`C-c q f`) fa lo stesso
 sull'unica finestra. **Esci senza salvare** (`C-c q Q`) chiede una conferma:
 le modifiche non salvate e le bozze andrebbero perse.
@@ -372,12 +374,17 @@ funziona anche con dati prodotti da altri strumenti.
 ### Comandi a destra
 
 **Vista › Comandi a destra** (`⌥⌘B` o `C-c w t`) mostra il riquadro
-accanto all’editor. Usa le icone in alto per passare fra **Contesto**,
+accanto all’editor. Se c’è spazio, lo trovi già aperto sul cruscotto
+all’avvio. Se lo chiudi, GDev rispetta la scelta nello spazio corrente.
+Su macOS, con i modificatori predefiniti, usa il tasto `⌥` sinistro.
+Usa le icone in alto per passare fra **Contesto**,
 **Progetto**, **Cerca**, **Terminali** e **Strumenti**. Sotto le icone vedi
 la categoria attiva e il documento, la cartella o lo strumento cui si
 riferiscono le azioni. **Contesto** include i comandi della vista e del
 linguaggio. **Progetto** raccoglie anche Git e HitHub, **Terminali** include
 le connessioni SSH e **Strumenti** ospita i gruppi dei moduli attivi.
+Se chiedi di aprire **Comandi** durante una domanda nel minibuffer,
+il riquadro compare quando rispondi o annulli la domanda con `C-g`.
 
 Premi `C-c w T` per passare da dove lavori al riquadro e ripremilo per
 tornare all’editor. `←` e `→` cambiano categoria. Seleziona una riga
@@ -389,8 +396,9 @@ Le azioni si aggiornano per la vista attiva quando apri un gruppo.
 Se il gruppo è vuoto nel contesto corrente, il riquadro lo indica.
 
 Ogni spazio di lavoro ricorda la categoria attiva, la visibilità e la
-larghezza che scegli trascinando il bordo. Quando la finestra è stretta, `C-c w T`
-apre direttamente la ricerca. **Comandi** e **Minimappa** si alternano
+larghezza che scegli trascinando il bordo. Quando manca lo spazio per il riquadro,
+`C-c w T`, `C-c w t` e `⌥⌘B` aprono direttamente la ricerca.
+**Comandi** e **Minimappa** si alternano
 sullo stesso lato. Il terminale, la compilazione e le altre console
 continuano ad aprirsi nel pannello in basso.
 
@@ -1047,7 +1055,7 @@ esplicite usano i comandi di SQLite nella cartella del sorgente.
   dichiarazione `xml:space="preserve"` protegge il documento dal
   rientro in blocco. `C-c l k` apre la guida del modulo.
 
-## Go, Rust, Swift, Zig, Java e C#
+## Go, Swift, Zig, Java e C#
 
 Apri un sorgente nel progetto. `F7` compila, `F6` esegue i test e `C-F5`
 avvia il programma. Il linguaggio del file si attiva automaticamente se non
@@ -1055,13 +1063,19 @@ avvia il programma. Il linguaggio del file si attiva automaticamente se non
 e nel menu del linguaggio; per i nuovi moduli `C-c l` raccoglie le capacità
 effettivamente disponibili. Quando la finestra non contiene il riquadro
 **Comandi**, il pulsante **Menu** apre la ricerca delle stesse azioni.
-Per Go, Rust, Java e C# esegui `gdev sync` per preparare
+Per Go, Java e C# esegui `gdev sync` per preparare
 anche le grammatiche Tree-sitter. `gdev doctor` elenca gli strumenti mancanti.
+Anche senza grammatica, i documenti Go conservano i comandi del progetto,
+il rientro dei blocchi, i commenti e il colore delle parole chiave.
+Il completamento locale propone parole chiave anche in `go.mod`, Zig,
+TypeScript, TSX, Terraform e HCL quando il server non dà suggerimenti.
+Se il server segnala un errore o non risponde entro 1,5 secondi, la ricerca
+automatica passa alle proposte locali. Un tasto premuto durante la ricerca
+resta al documento. Il completamento manuale conserva l’attesa del server.
 
 | Linguaggio | Progetto e strumenti |
 | --- | --- |
 | Go | `go.mod`, `gopls` e Delve. L'avvio usa il pacchetto del documento corrente. |
-| Rust | `Cargo.toml` e `rust-analyzer`. Formatta tramite il server e apri il binario compilato con LLDB. |
 | Swift | Progetti Xcode e `Package.swift`, formattatore Swift e SourceKit-LSP. Puoi avviare anche il file singolo. |
 | Zig | `build.zig` e ZLS. Imposta i passi `run` e `test` nel progetto, oppure usa un file singolo. |
 | Java | `pom.xml` o Gradle. Il debugger richiede JDT LS con `java-debug-server`. |
@@ -1201,6 +1215,25 @@ e Atom, posta e chat IRC si aprono attraverso il modulo Comunicazioni.
   della cronologia degli appunti o `s` per un frammento.
 - **Cruscotto.** `C-c o h` riapre il cruscotto iniziale.
 
+## Completamento del codice
+
+Scrivi almeno due caratteri e fai una breve pausa. Per esempio, in un
+documento Python nuovo scrivi `retu`, seleziona `return` con ↓ e conferma
+con Invio. `C-g` chiude le proposte. Il comando `M-x completion-at-point`
+richiede il completamento anche quando il terminale non supporta la finestra
+a comparsa.
+
+Il server del linguaggio e la modalità del documento hanno la precedenza.
+In assenza di proposte GDev cerca anche parole chiave nei linguaggi
+supportati da Cape e nomi già usati nei documenti dello stesso tipo.
+Per i membri di oggetti e librerie serve un server attivo per il progetto.
+
+Se il server resta muto, dopo 1,5 secondi la richiesta automatica passa
+alle fonti locali. Se nel frattempo scrivi, GDev scarta la proposta superata.
+Nei file SQL le parole chiave seguono il maiuscolo o minuscolo del prefisso.
+In CMake e YAML, senza grammatica restano disponibili commenti, colorazione
+e suggerimenti locali.
+
 ## Frammenti di codice
 
 In un documento, premi `C-c i s` o scegli **Modifica › Inserisci › Frammento di codice**.
@@ -1211,6 +1244,13 @@ successivo e `S-TAB` torna al precedente. Le modifiche a un nome si propagano ai
 suoi riferimenti. [Guida al catalogo e frammenti personali](snippets.md)
 
 ## Ambiente e infrastruttura
+
+Il primo documento `.hcl` o `.nomad` si apre in modalità HCL. I file
+`.tf`, `.tfvars`, `.tofu` e `.tftest.hcl` usano la modalità Terraform.
+La selezione della modalità e le proposte locali funzionano anche senza
+il programma esterno. Per gli strumenti di Jupyter, Kubernetes e Terraform,
+GDev controlla il programma richiesto prima di aprire il dialogo o di
+avviare l’operazione e indica come procurarselo se manca.
 
 - Nei progetti con `.envrc`, autorizza il file con `M-x envrc-allow`.
   Usa `M-x envrc-reload` dopo una modifica. Se usi anche mise, caricalo dalla

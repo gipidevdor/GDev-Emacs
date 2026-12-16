@@ -1,4 +1,8 @@
 ;;; hcl-mode.el --- Major mode for Hashicorp -*- lexical-binding: t -*-
+;; GDev 2026-12-15. Navigazione nei blocchi da hcl-emacs/hcl-mode.
+;; simenheg 014782bd3e7145501dcb638130566ddb3da8684d, conteggio facoltativo.
+;; Fuco1 ff4fb080454144f700ed371ded96fa53d8b98b08, fine dei blocchi incompleti.
+;; GDev evita anche di oltrepassare il buffer se manca la graffa di apertura.
 ;; GDev 2026-11-19: API e dichiarazioni aggiornate; compatibilità con Emacs 30.1 e compilazione senza avvisi obsoleti.
 
 ;; Copyright (C) 2016 by Syohei YOSHIDA
@@ -130,6 +134,7 @@
 
 (defun hcl-end-of-defun (&optional count)
   (interactive "p")
+  (setq count (or count 1))
   (let ((paren-level (hcl--paren-level)))
     (when (or (and (looking-at-p "}") (= paren-level 1))
               (= paren-level 0))
@@ -139,9 +144,10 @@
       (goto-char (line-end-position)))
     (hcl-beginning-of-defun 1)
     (skip-chars-forward "^{")
-    (forward-char 1)
+    (unless (eobp) (forward-char 1))
     (let ((orig-level (hcl--paren-level)))
-      (while (>= (hcl--paren-level) orig-level)
+      (while (and (>= (hcl--paren-level) orig-level)
+                  (< (point) (point-max)))
         (skip-chars-forward "^}")
         (forward-line +1)))))
 

@@ -1,5 +1,8 @@
 ;;; swift-mode-fill.el --- Major-mode for Apple's Swift programming language, paragraph filling. -*- lexical-binding: t -*-
 
+;; GDev-Emacs, 2026-12-15. Conserva i commenti vuoti a fine file durante il riempimento.
+;; https://github.com/swift-emacs/swift-mode/commit/053336346073e6e2849c19cadd6c6e3e79985c2d
+
 ;; Copyright (C) 2022 Josh Caswell, taku0
 
 ;; Author: Josh Caswell (https://github.com/woolsweater)
@@ -220,11 +223,17 @@ comment particularly well)."
           (let* ((edges (swift-mode:find-single-line-comment-edges))
                  (start (car edges))
                  (end (copy-marker (cdr edges))))
-            (if swift-mode:fill-paragraph-entire-comment-or-string
-                (fill-region start end justify)
-              (let ((fill-paragraph-function nil))
-                (fill-paragraph justify)))
-            (indent-region start end)
+            ;; The built-in `fill-comment-paragraph' signals an error if the
+            ;; buffer ends with a bare comment starter without a line break.
+            ;; Do nothing if the comment is empty.
+            (unless (save-excursion
+                      (goto-char start)
+                      (looking-at "//+:?[ \t]*\\'"))
+              (if swift-mode:fill-paragraph-entire-comment-or-string
+                  (fill-region start end justify)
+                (let ((fill-paragraph-function nil))
+                  (fill-paragraph justify)))
+              (indent-region start end))
             (set-marker end nil)))
 
          ;; Multiline comment or string

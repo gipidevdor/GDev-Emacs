@@ -39,6 +39,7 @@
 (require 'json)
 
 (declare-function gdev-python-project-command "../../lang/python/config")
+(declare-function gdev-python-test-project "../../lang/python/config" ())
 (declare-function gdev-make-command "gdev-make" (root action &optional goal))
 (declare-function gdev-make-inspect "gdev-make" (root))
 (declare-function gdev-make-configure "gdev-make" (root))
@@ -91,12 +92,16 @@
 
 (defun gdev-build--configure-output ()
   "Usa etichette italiane nell'area di compilazione."
-  (when (eq major-mode 'compilation-mode)
-    (when (equal mode-name "Compilation") (setq-local mode-name "Compilazione"))
+  (when (or (eq major-mode 'compilation-mode)
+            (and (eq major-mode 'comint-mode) (bound-and-true-p compilation-shell-minor-mode)))
+    (pcase mode-name
+      ("Compilation" (setq-local mode-name "Compilazione"))
+      ("Comint" (setq-local mode-name "Esecuzione")))
     (when (eq compilation-exit-message-function gdev-build--default-exit-message-function)
       (setq-local compilation-exit-message-function #'gdev-build--exit-label))))
 
 (add-hook 'compilation-mode-hook #'gdev-build--configure-output 80)
+(add-hook 'compilation-shell-minor-mode-hook #'gdev-build--configure-output 80)
 
 ;; compile.el scrive in inglese l'avvio («started at …») e la fine («at …, duration …»).
 (defconst gdev-build--weekdays ["dom" "lun" "mar" "mer" "gio" "ven" "sab"]
@@ -118,20 +123,22 @@
 (defun gdev-build--translate-annotation (arguments)
   "Traduce in italiano le annotazioni di avvio e di fine che compile.el inserisce.
 ARGUMENTS sono quelli di `compilation-insert-annotation'."
-  (mapcar (lambda (argument)
-            (cond
-             ((not (stringp argument)) argument)
-             ((string-match "\\`\\(.+\\) started at [A-Z][a-z]\\{2\\} [A-Z][a-z]\\{2\\} [ 0-9]+ [0-9:]\\{8\\}\n\n\\'"
-                            argument)
-              (format "%s avviata il %s\n\n" (match-string 1 argument) (gdev-build--time-label)))
-             ((equal argument " at ") " il ")
-             ((equal argument ", duration ") ", durata ")
-             ((string-match-p "\\`[A-Z][a-z]\\{2\\} [A-Z][a-z]\\{2\\} [ 0-9]+ [0-9:]\\{8\\}\\'" argument)
-              (gdev-build--time-label))
-             ((string-match-p "\\`[0-9]+\\.[0-9]+ s\\'" argument)
-              (string-replace "." "," argument))
-             (t argument)))
-          arguments))
+  (pcase arguments
+    ;; Il registro salvato deve conservare i metadati letti da Emacs.
+    (`("-*- mode: " "compilation" "; default-directory: " ,directory " -*-\n")
+     (list (propertize "-*- mode: compilation; default-directory: " 'display "Cartella · ")
+           directory (propertize " -*-" 'display "") "\n"))
+    ;; La riga di comando e l'output del processo rimangono letterali.
+    (`(,(and (pred stringp) start) . ,rest)
+     (cond
+      ((string-match "\\`\\(.+\\) started at [A-Z][a-z]\\{2\\} [A-Z][a-z]\\{2\\} [ 0-9]+ [0-9:]\\{8\\}\n\n\\'"
+                     start)
+       (cons (format "%s avviata il %s\n\n" (match-string 1 start) (gdev-build--time-label)) rest))
+      ((and (equal start " at ") (equal (nth 2 arguments) ", duration ")
+            (stringp (nth 3 arguments)))
+       (list " il " (gdev-build--time-label) ", durata " (string-replace "." "," (nth 3 arguments))))
+      (t arguments)))
+    (_ arguments)))
 
 (advice-add 'compilation-insert-annotation :filter-args #'gdev-build--translate-annotation)
 
@@ -208,9 +215,8 @@ viene interrogato qui, durante una richiesta, mai nel ridisegno."
 Con REPEAT usa l'ultima attività eseguita in questo progetto."
   (interactive)
   (let* ((editor (gdev-layout-editor))
-         (directory (or (gdev-workspace-directory)
-                        (and editor (buffer-local-value 'default-directory (window-buffer editor)))
-                        default-directory))
+         (directory (with-current-buffer (if editor (window-buffer editor) (current-buffer))
+                      (gdev-default-directory t)))
          (root (or (bound-and-true-p project-current-directory-override)
                    (gdev-project-operation-context-root directory)))
          (default-directory root)
@@ -888,17 +894,11 @@ nuovo albero; il motore gestisce poi l'invalidazione dei propri metadati."
     (or (bound-and-true-p project-current-directory-override)
       ;; Il linguaggio sceglie solo per il documento, non per «Cambia progetto».
       (when-let* ((resolver (gdev-handler :build-root))) (funcall resolver))
-      (let* ((project (gdev-project-root))
-             (workspace (gdev-workspace-directory))
-             (boundary (cond
-                        ((and workspace (string-prefix-p workspace default-directory)) workspace)
-                        ((not (equal project (file-name-as-directory (expand-file-name default-directory))))
-                         project))))
-        (gdev-project-operation-root default-directory boundary)))))
+      (gdev-project-operation-context-root default-directory))))
 
 (defun gdev-build--run (action)
   "Esegue ACTION per il progetto corrente nel suo buffer di compilazione."
-  (let* ((profile (car (gdev-launch-selected (gdev-launch-profile-root))))
+  (let* ((profile (car (gdev-launch-selected (gdev-launch-profile-root nil t))))
          (root (gdev-build--root))
          (default-directory root))
     (gdev-use-project-tools root)
@@ -951,9 +951,15 @@ Con FROM-USER, vero da tastiera e menu, agisce sul documento attivo."
 
 (defun gdev-build--test-project ()
   "Esegui tutti i test del progetto in modalità automatica."
-  (if-let* ((runner (gdev-handler :test-project)))
-      (funcall runner)
-    (gdev-build--run 'test)))
+  (let ((runner (gdev-handler :test-project)))
+    ;; Un file Python ausiliario non deve scavalcare il motore del progetto.
+    ;; Senza motore riconosciuto conserva i test Python del documento.
+    (when (eq runner #'gdev-python-test-project)
+      (let ((root (gdev-build--root)))
+        (unless (memq (or (gdev-project-build-provider root)
+                          (gdev-project-language-provider root)) '(nil python))
+          (setq runner nil))))
+    (if runner (funcall runner) (gdev-build--run 'test))))
 
 (defun gdev-build-test (&optional ask-options from-user)
   "Esegui tutti i test del progetto.
@@ -1026,7 +1032,7 @@ Con FROM-USER, vero da tastiera e menu, agisce sul documento attivo."
   (interactive (list t))
   (gdev-call-for-document
    (lambda ()
-     (let* ((profile-root (gdev-launch-profile-root))
+     (let* ((profile-root (gdev-launch-profile-root nil t))
             (profile (gdev-launch-selected profile-root))
             (root (if (and profile (plist-get (gdev-launch--options profile profile-root) :build))
                       profile-root (gdev-build--root)))
@@ -1059,7 +1065,9 @@ Con FROM-USER, vero da tastiera e menu, agisce sul documento attivo."
   (gdev-call-for-document
    (lambda ()
      (or (gdev-launch-dispatch 'test ask-options)
-         (if-let* ((runner (gdev-handler :test)))
+         (if-let* ((runner (gdev-handler :test))
+                   ((or (not (eq runner #'gdev-language-test))
+                        (gdev-language-entry (gdev-build--root) t))))
              (funcall runner)
            (gdev-build--test-project))))
    from-user))

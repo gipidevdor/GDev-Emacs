@@ -81,6 +81,9 @@ class ToolchainLock(unittest.TestCase):
                         GDEV_TOOLCHAIN_TEST_PERL=str(self.perl_metadata))
         for name in ("XDG_CONFIG_HOME", "GDEV_USER_DIR", "GDEV_STATE_DIR", "GDEV_PROFILE"):
             self.env.pop(name, None)
+        # Use the same interpreter as tool(). The /usr/bin/python3 launcher
+        # can otherwise leave xcrun_db in the installer's temporary directory.
+        (self.commands / "python3").symlink_to(sys.executable)
         self.script("brew", """case "$1" in
 --prefix) echo "$GDEV_TOOLCHAIN_TEST_PREFIX" ;;
 --cellar) echo "$GDEV_TOOLCHAIN_TEST_PREFIX/Cellar" ;;

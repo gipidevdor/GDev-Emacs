@@ -1,4 +1,8 @@
 ;;; mc-mark-more.el -*- lexical-binding: nil; -*-
+;; GDev 2026-12-15, magnars/multiple-cursors.el 2aedcc9791ec744177fb6eb5db58b4cc221b05ac.
+;; Rifiuta la selezione vuota prima di creare cursori ed evita messaggi per ogni corrispondenza.
+;; GDev 2026-12-15, correzione locale. Non oltrepassare la fine della regione
+;; dopo una corrispondenza vuota di mc/mark-all-in-region-regexp.
 ;; GDev 2026-11-19: Conservazione della semantica dinamica; importazione degli appunti senza invertire distruttivamente i dati condivisi.
 
 ;; Copyright (C) 2012-2016 Magnar Sveen
@@ -366,7 +370,7 @@ matching the currently active region."
 (defun mc/mark-all-like-this ()
   "Find and mark all the parts of the buffer matching the currently active region"
   (interactive)
-  (unless (region-active-p)
+  (unless (and (region-active-p) (/= (point) (mark)))
     (error "Mark a region to match first."))
   (mc/remove-fake-cursors)
   (let ((master (point))
@@ -376,7 +380,7 @@ matching the currently active region."
     (mc/save-excursion
      (goto-char 0)
      (while (search-forward-regexp re nil t)
-       (push-mark (match-beginning 0))
+       (push-mark (match-beginning 0) t)
        (when point-first (exchange-point-and-mark))
        (unless (= master (point))
          (mc/create-fake-cursor-at-point))
@@ -423,7 +427,7 @@ matching the currently active region."
         (goto-char beg)
 	(let ((lastmatch))
           (while (search-forward search end t)
-            (push-mark (match-beginning 0))
+            (push-mark (match-beginning 0) t)
             (mc/create-fake-cursor-at-point)
 	    (setq lastmatch t))
           (unless lastmatch
@@ -448,10 +452,10 @@ matching the currently active region."
         (let ((lastmatch))
           (while (and (< (point) end) ; can happen because of (forward-char)
                       (search-forward-regexp search end t))
-            (push-mark (match-beginning 0))
+            (push-mark (match-beginning 0) t)
             (mc/create-fake-cursor-at-point)
             (setq lastmatch (point))
-            (when (= (point) (match-beginning 0))
+            (when (and (< (point) end) (= (point) (match-beginning 0)))
               (forward-char)))
           (unless lastmatch
             (error "Search failed for %S" search)))

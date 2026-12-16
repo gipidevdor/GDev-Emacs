@@ -25,10 +25,21 @@
 
 (require 'cape)
 
+(defconst cape--c-keywords
+  ;; https://en.cppreference.com/w/c/keyword
+  '("_Alignas" "_Alignof" "_Atomic" "_Bool" "_Complex" "_Decimal128"
+    "_Decimal32" "_Decimal64" "_Generic" "_Imaginary" "_Noreturn"
+    "_Static_assert" "_Thread_local" "__asm__" "asm" "auto" "break" "case"
+    "char" "const" "continue" "default" "do" "double" "else" "enum" "extern"
+    "float" "for" "goto" "if" "inline" "int" "long" "register" "restrict"
+    "return" "short" "signed" "sizeof" "static" "struct" "switch" "typedef"
+    "union" "unsigned" "void" "volatile" "while")
+  "C keywords shared by the default C and Objective-C lists.")
+
 (defcustom cape-keyword-list
   ;; This variable was taken from company-keywords.el.
   ;; Please contribute corrections or additions to both Cape and Company.
-  '((c++-mode ;; https://en.cppreference.com/w/cpp/keyword
+  `((c++-mode ;; https://en.cppreference.com/w/cpp/keyword
      "alignas" "alignof" "and" "and_eq" "asm" "atomic_cancel" "atomic_commit"
      "atomic_noexcept" "auto" "bitand" "bitor" "bool" "break" "case" "catch"
      "char" "char16_t" "char32_t" "char8_t" "class" "co_await" "co_return"
@@ -43,14 +54,7 @@
      "template" "this" "thread_local" "throw" "true" "try" "typedef" "typeid"
      "typename" "union" "unsigned" "using" "virtual" "void" "volatile" "wchar_t"
      "while" "xor" "xor_eq")
-    (c-mode ;; https://en.cppreference.com/w/c/keyword
-     "_Alignas" "_Alignof" "_Atomic" "_Bool" "_Complex" "_Decimal128"
-     "_Decimal32" "_Decimal64" "_Generic" "_Imaginary" "_Noreturn"
-     "_Static_assert" "_Thread_local" "__asm__" "asm" "auto" "break" "case"
-     "char" "const" "continue" "default" "do" "double" "else" "enum" "extern"
-     "float" "for" "goto" "if" "inline" "int" "long" "register" "restrict"
-     "return" "short" "signed" "sizeof" "static" "struct" "switch" "typedef"
-     "union" "unsigned" "void" "volatile" "while")
+    (c-mode ,@cape--c-keywords)
     (caml-mode  ;; ocaml, from https://v2.ocaml.org/manual/lex.html#sss:keywords
      "and" "as" "asr" "assert" "begin" "class" "constraint" "do" "done" "downto"
      "else" "end" "exception" "external" "false" "for" "fun" "function"
@@ -216,7 +220,8 @@
      "@catch" "@class" "@encode" "@end" "@finally" "@implementation"
      "@interface" "@private" "@protected" "@protocol" "@public" "@selector"
      "@synchronized" "@throw" "@try" "alloc" "autorelease" "bycopy" "byref" "in"
-     "inout" "oneway" "out" "release" "retain")
+     "inout" "oneway" "out" "release" "retain"
+     ,@cape--c-keywords)
     (perl-mode ;; cperl.el
      "AUTOLOAD" "BEGIN" "CHECK" "CORE" "DESTROY" "END" "INIT" "__END__"
      "__FILE__" "__LINE__" "abs" "accept" "alarm" "and" "atan2" "bind" "binmode"
@@ -409,7 +414,7 @@
     (if (symbolp (car kw)) (alist-get (car kw) cape-keyword-list) kw)))
 
 (defvar cape--keyword-properties
-  (list :annotation-function (lambda (_) " Keyword")
+  (list :annotation-function (lambda (_) " Parola chiave")
         :company-kind (lambda (_) 'keyword)
         :exclusive 'no
         :category 'cape-keyword)

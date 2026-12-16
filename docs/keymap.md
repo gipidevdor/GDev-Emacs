@@ -606,7 +606,7 @@ Rigenera la guida della distribuzione con `./bin/gdev docs`.
 
 ### Comandi disponibili secondo il documento
 
-Quando il linguaggio offre queste operazioni e non ha un proprio prefisso `C-c l`, il documento riceve le scorciatoie corrispondenti.
+Per le operazioni disponibili GDev assegna i tasti liberi del prefisso `C-c l`. Le scorciatoie personali e quelle della modalità hanno la precedenza.
 
 | Scorciatoia | Azione | Comando Emacs |
 | --- | --- | --- |
