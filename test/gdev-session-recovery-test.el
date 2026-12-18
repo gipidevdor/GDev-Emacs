@@ -22,6 +22,10 @@
   (declare (indent 1))
   `(let* ((,directory (file-name-as-directory (make-temp-file "gdev-recupero-" t)))
           (gdev-workspaces--session-active nil)
+          (gdev-workspaces--generation nil)
+          (gdev-workspaces--checkpoint-signature nil)
+          (gdev-workspaces--checkpoint-file nil)
+          (gdev-workspaces--checkpoint-cache nil)
           (gdev-state-directory ,directory))
      (unwind-protect
          (cl-letf (((symbol-function 'gdev-state-file)
@@ -92,12 +96,191 @@
     ;; Anche il suffisso può essere già in uso da uno spazio indipendente.
     (should (equal (gdev-workspaces--restored-name record '("README.md" "README.md (bozze)") drafts)
                    "README.md (bozze 2)"))
-    ;; Senza bozze, o con un nome libero, il nome resta quello salvato.
+    ;; Anche senza bozze un nome occupato richiede un'etichetta distinta.
     (should (equal (gdev-workspaces--restored-name '(:name "README.md" :files ("/p/altro.md"))
                                                     '("README.md") drafts)
-                   "README.md"))
+                   "README.md (2)"))
     (should (equal (gdev-workspaces--restored-name record '("Altro") drafts) "README.md"))
-    (should (equal (gdev-workspaces--restored-name record '("README.md") nil) "README.md"))))
+    (should (equal (gdev-workspaces--restored-name record '("README.md" "README.md (2)") nil)
+                   "README.md (3)"))))
+
+(ert-deftest gdev-test-workspaces-restore-independent-clean-names ()
+  "Una scheda già aperta non assorbe una scheda omonima senza bozze."
+  (gdev-test--with-layout
+    (gdev-test-workspaces--with-state directory
+      (let ((active (expand-file-name "attivo.txt" directory))
+            (saved (expand-file-name "salvato.txt" directory))
+            (gdev-drafts-hot-exit nil))
+        (unwind-protect
+            (progn
+              (with-temp-file active (insert "Attivo"))
+              (with-temp-file saved (insert "Salvato"))
+              (switch-to-buffer (find-file-noselect active))
+              (tab-bar-rename-tab "Appunti")
+              (gdev-session-db-save
+               (list :tabs (list (list :name "Appunti" :files (list saved)))) "corrente")
+              (gdev-workspaces-restore)
+              (should (equal (gdev-workspace-state-get 'name) "Appunti (2)"))
+              (tab-bar-rename-tab "Ripresi")
+              (dotimes (_ 2)
+                (tab-bar-select-tab 1)
+                (should (equal buffer-file-name active))
+                (gdev-workspaces-restore)
+                (should (length= (tab-bar-tabs) 2))
+                (should (equal (gdev-workspace-state-get 'name) "Ripresi"))
+                (should (equal buffer-file-name saved))
+                (gdev-workspaces-save)
+                (let ((tabs (plist-get (gdev-workspaces--read) :tabs)))
+                  (should (length= tabs 2))
+                  (should (member active (plist-get (car tabs) :files)))
+                  (should (member saved (plist-get (cadr tabs) :files)))))
+              (kill-buffer (find-buffer-visiting saved))
+              (gdev-workspaces-restore)
+              (should (find-buffer-visiting saved))
+              (should (length= (tab-bar-tabs) 2)))
+          (dolist (file (list active saved))
+            (when-let* ((buffer (find-buffer-visiting file))) (kill-buffer buffer))))))))
+
+(ert-deftest gdev-test-workspaces-checkpoint-ignores-unreferenced-drafts ()
+  "Una bozza fuori dagli spazi della finestra non sostituisce la sessione."
+  (gdev-test--with-layout
+    (gdev-test-workspaces--with-state directory
+      (let ((other (generate-new-buffer "Appunti di un'altra finestra"))
+            (gdev-drafts-hot-exit t)
+            (previous (gdev-session-db-save '(:tabs ((:name "Lavoro precedente"))) "corrente"))
+            document)
+        (unwind-protect
+            (progn
+              (with-current-buffer other
+                (gdev-layout-mark-document)
+                (insert "Esterno"))
+              (gdev-new-buffer)
+              (setq document (current-buffer))
+              (should (assq other (gdev-workspaces--drafts)))
+              (gdev-workspaces-checkpoint)
+              (should (= previous (plist-get (gdev-workspaces--read) :generazione)))
+              (should-not gdev-workspaces--session-active)
+              (insert "Locale")
+              (gdev-workspaces-checkpoint)
+              (let ((saved (gdev-workspaces--read)))
+                (should (length= (plist-get saved :drafts) 1))
+                (should (equal "Locale" (plist-get (cdar (plist-get saved :drafts)) :text)))
+                (with-current-buffer other (insert " modificato"))
+                (gdev-workspaces-checkpoint)
+                (should (equal saved (gdev-workspaces--read)))))
+          (dolist (buffer (list document other))
+            (when (buffer-live-p buffer)
+              (with-current-buffer buffer (set-buffer-modified-p nil) (kill-buffer)))))))))
+
+(ert-deftest gdev-test-workspaces-reenable-draft-checkpoint ()
+  "Dopo un salvataggio senza bozze il primo ciclo le copia anche a testo invariato."
+  (gdev-test--with-layout
+    (gdev-test-workspaces--with-state directory
+      (let* ((name (generate-new-buffer-name "Appunti da proteggere"))
+             (gdev-drafts-hot-exit t))
+        (unwind-protect
+            (progn
+              (switch-to-buffer (get-buffer-create name))
+              (gdev-layout-mark-document)
+              (insert "Unica copia")
+              (gdev-workspaces-checkpoint)
+              (should (plist-get (gdev-workspaces--read) :drafts))
+              (let ((gdev-drafts-hot-exit nil)) (gdev-workspaces-save))
+              (should-not (plist-get (gdev-workspaces--read) :drafts))
+              (gdev-workspaces-checkpoint)
+              (let ((saved (gdev-workspaces--read)))
+                (should (equal (plist-get (cdar (plist-get saved :drafts)) :text) "Unica copia"))
+                (gdev-workspaces-checkpoint)
+                (should (equal saved (gdev-workspaces--read))))
+              (set-buffer-modified-p nil)
+              (kill-buffer name)
+              (gdev-workspaces-restore)
+              (should (equal (with-current-buffer name (buffer-string)) "Unica copia")))
+          (when-let* ((buffer (get-buffer name)))
+            (with-current-buffer buffer (set-buffer-modified-p nil) (kill-buffer))))))))
+
+(ert-deftest gdev-test-drafts-protect-base-through-sqlite-and-first-save ()
+  "Data e dimensione uguali non autorizzano la sovrascrittura di dati diversi."
+  (require 'gdev-state-db-maintenance)
+  (dolist (case '(prima dopo ripresa storica invariata))
+    (ert-info ((format "Conflitto o controllo %S" case))
+      (gdev-test--with-layout
+        (gdev-test-workspaces--with-state directory
+          (let ((file (expand-file-name "prova.txt" directory))
+                (create-lockfiles nil)
+                (make-backup-files nil)
+                date draft restored)
+            (unwind-protect
+                (cl-flet ((external ()
+                            (with-temp-file file (insert "DOPO!\n"))
+                            (set-file-times file date)))
+                  (with-temp-file file (insert "PRIMA\n"))
+                  (with-current-buffer (find-file-noselect file)
+                    (setq date (visited-file-modtime))
+                    (goto-char (point-max))
+                    (insert "AGGIUNTA\n")
+                    (when (eq case 'prima) (external))
+                    (setq draft (gdev-drafts--snapshot (current-buffer)))
+                    (should (equal (plist-get draft :sha256) (secure-hash 'sha256 "PRIMA\n")))
+                    (set-buffer-modified-p nil)
+                    (kill-buffer))
+                  (when (eq case 'storica) (setf (plist-get draft :sha256) nil))
+                  (gdev-session-db-save
+                   (list :tabs (list (list :name "Prova" :files (list file)))
+                         :drafts (list (cons file draft))) "corrente")
+                  (should (= (gdev-state-db-inspect (gdev-state-db-file) t) 2))
+                  (when (eq case 'dopo) (external))
+                  (gdev-workspaces-restore)
+                  (setq restored (window-buffer (gdev-layout-editor)))
+                  (with-current-buffer restored
+                    (should (equal (buffer-string) "PRIMA\nAGGIUNTA\n"))
+                    (should (buffer-modified-p))
+                    (pcase case
+                      ('ripresa
+                       (should (equal buffer-file-name file))
+                       (emacs-lisp-mode)
+                       (external)
+                       (should-error (gdev-save-document) :type 'user-error)
+                       (should (buffer-modified-p))
+                       (let ((copy (expand-file-name "copia.el" directory)))
+                         (cl-letf (((symbol-function 'read-file-name) (lambda (&rest _) copy)))
+                           (gdev-save-document-as))
+                         (should (equal buffer-file-name copy))
+                         (should (equal (with-temp-buffer (insert-file-contents copy) (buffer-string))
+                                        "PRIMA\nAGGIUNTA\n"))))
+                      ('invariata
+                       (should (equal buffer-file-name file))
+                       (save-buffer)
+                       (should-not (buffer-modified-p))
+                       (should (equal (gdev-drafts--base-hash)
+                                      (secure-hash 'sha256 (buffer-string)))))
+                      (_ (should-not buffer-file-name))))
+                  (should (equal (with-temp-buffer (insert-file-contents file) (buffer-string))
+                                 (pcase case
+                                   ('invariata "PRIMA\nAGGIUNTA\n")
+                                   ('storica "PRIMA\n")
+                                   (_ "DOPO!\n")))))
+              (dolist (buffer (list restored (find-buffer-visiting file)))
+                (when (buffer-live-p buffer)
+                  (with-current-buffer buffer (set-buffer-modified-p nil) (kill-buffer)))))))))))
+
+(ert-deftest gdev-test-drafts-base-follows-reload-and-encoding ()
+  "Una rilettura aggiorna l'impronta, compresi codifica e fine riga."
+  (gdev-test-workspaces--with-state directory
+    (let ((file (expand-file-name "note.txt" directory))
+          (coding-system-for-write 'utf-8-dos))
+      (unwind-protect
+          (progn
+            (with-temp-file file (insert "È pronto\n"))
+            (with-current-buffer (find-file-noselect file)
+              (let ((base (gdev-drafts--base-hash)))
+                (should (gdev-drafts--file-unchanged-p file (visited-file-modtime) base))
+                (with-temp-file file (insert "È cambiato\n"))
+                (revert-buffer t t)
+                (should-not (equal base (gdev-drafts--base-hash)))
+                (should (gdev-drafts--file-unchanged-p file (visited-file-modtime)
+                                                      (gdev-drafts--base-hash))))))
+        (when-let* ((buffer (find-buffer-visiting file))) (kill-buffer buffer))))))
 
 (ert-deftest gdev-test-workspaces-keep-an-unreadable-session ()
   "Una sessione che non si legge più può contenere bozze: si conserva comunque."

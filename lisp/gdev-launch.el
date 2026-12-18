@@ -65,15 +65,29 @@ REMOTA è assoluta e LOCALE può essere relativa a RADICE.
   (or (gdev-launch--personal-profiles root)
       (plist-get (gethash (gdev-launch--directory root) gdev-launch--project-profiles) :profiles)))
 
-(defun gdev-launch-refresh-native-profile (&optional directory)
+(defun gdev-launch--personal-roots ()
+  "Restituisci le cartelle con profili personali."
+  (cl-loop for entry in gdev-launch-profiles when (cdr entry)
+           collect (gdev-launch--directory (car entry))))
+
+(defun gdev-launch-operation-root (&optional directory)
+  "Risolvi il progetto di DIRECTORY prima di consultare i profili in memoria."
+  (let ((directory (or directory (gdev-default-directory))))
+    (gdev-project-operation-context-root
+     directory nil (gdev-workspace-root-for directory (gdev-launch--personal-roots)))))
+
+(defun gdev-launch-refresh-native-profile (&optional directory resolved-root)
   "Rileggi i metadati del progetto di DIRECTORY durante un'azione o apertura.
+Con RESOLVED-ROOT usa la radice già individuata per il documento.
 Le viste leggono l'indice in memoria, senza scansioni o processi esterni."
   (let* ((directory (or directory default-directory))
-         (root (gdev-project-operation-context-root directory))
+         (root (or resolved-root (gdev-launch-operation-root directory)))
          (previous (gdev-launch-profiles-for root))
-         (old-root (gdev-launch-profile-root directory t))
-         ;; Anche la rimozione dell'unico manifesto può cambiare la radice.
+         (old-root (gdev-launch-profile-root directory))
+         ;; La rimozione dell'unico manifesto può riportare al genitore.
+         ;; Entrare nel figlio, invece, non invalida il profilo del padre.
          (_ (when (and old-root (not (equal old-root root))
+                       (string-prefix-p root old-root)
                        (string-prefix-p old-root (gdev-launch--directory directory)))
               (remhash old-root gdev-launch--project-profiles)
               (remhash old-root gdev-launch--native-profiles)))
@@ -88,7 +102,7 @@ Le viste leggono l'indice in memoria, senza scansioni o processi esterni."
       (remhash root gdev-launch--native-profiles))
     (unless (equal previous (gdev-launch-profiles-for root))
       (run-hooks 'gdev-launch-selection-change-hook))
-    (and (or profile declared) root)))
+    (and (gdev-launch-profiles-for root) root)))
 
 (defun gdev-launch--file-opened ()
   "Prepara il profilo del documento senza avviare programmi."
@@ -112,12 +126,14 @@ Con FOR-OPERATION verifica anche il confine del progetto sul disco.
 Solo una vista senza file e senza scelta esplicita può ripiegare sullo spazio."
   (let* ((directory (gdev-launch--directory (or directory (gdev-default-directory))))
          (configured (gdev-workspace-root-for
-                      directory (append (mapcar (lambda (entry) (gdev-launch--directory (car entry)))
-                                                 gdev-launch-profiles)
+                      directory (append (gdev-launch--personal-roots)
                                         (hash-table-keys gdev-launch--project-profiles))))
          (native (gdev-workspace-root-for directory (hash-table-keys gdev-launch--native-profiles)))
          (boundary (and (or configured native)
-                        (gdev-project-operation-boundary directory (not for-operation)))))
+                        (if for-operation (gdev-launch-operation-root directory)
+                          (or (cadr (gdev-project-operation-observation
+                                     directory (gdev-workspace-directory directory)))
+                              (gdev-project-operation-boundary directory t))))))
     (or (and configured (or (not boundary) (string-prefix-p boundary configured)) configured)
         (and native (or (not boundary) (string-prefix-p boundary native)) native)
         (when (and gdev-layout-mode (not buffer-file-name) (not boundary)
@@ -125,20 +141,25 @@ Solo una vista senza file e senza scelta esplicita può ripiegare sullo spazio."
           (let ((workspace (gdev-workspace-directory directory)))
             (and (gdev-launch-profiles-for workspace) workspace))))))
 
+(defun gdev-launch--selection (root)
+  "Restituisci il nome, :automatic per una scelta esplicita, o nil per ROOT."
+  (alist-get root (if gdev-layout-mode
+                      (gdev-workspace-state-get 'gdev-launch-selections)
+                    gdev-launch--standalone-selections)
+             nil nil #'equal))
+
 (defun gdev-launch-selected (root)
-  "Restituisci la voce del profilo selezionato per ROOT."
+  "Restituisci il profilo effettivo di ROOT, oppure nil in modalità automatica."
   (when root
-    (let ((choices (if gdev-layout-mode
-                       (gdev-workspace-state-get 'gdev-launch-selections)
-                     gdev-launch--standalone-selections)))
-      (or (when-let* ((name (alist-get root choices nil nil #'equal)))
-            (assoc name (gdev-launch-profiles-for root)))
-          (unless (gdev-launch--personal-profiles root)
-            (let* ((declared (gethash root gdev-launch--project-profiles))
-                   (default (plist-get declared :default)))
-              (assoc default (plist-get declared :profiles))))
-          (unless (gdev-launch--configured-profiles root)
-            (car (gethash (gdev-launch--directory root) gdev-launch--native-profiles)))))))
+    (let ((selection (gdev-launch--selection root)))
+      (unless (eq selection :automatic)
+        (or (and selection (assoc selection (gdev-launch-profiles-for root)))
+            (unless (gdev-launch--personal-profiles root)
+              (let* ((declared (gethash root gdev-launch--project-profiles))
+                     (default (plist-get declared :default)))
+                (assoc default (plist-get declared :profiles))))
+            (unless (gdev-launch--configured-profiles root)
+              (car (gethash (gdev-launch--directory root) gdev-launch--native-profiles))))))))
 
 (defun gdev-launch--strings-p (value)
   "Verifica che VALUE sia una lista di argomenti utilizzabili."
@@ -262,10 +283,8 @@ Con KEYS uguale a t accetta tutte le chiavi di tipo keyword."
   "Scegli il profilo di ROOT nello spazio corrente."
   (interactive
    (list (when-let* ((editor (and gdev-layout-mode (gdev-layout-editor))))
-           (with-current-buffer (window-buffer editor) (gdev-launch-profile-root nil t)))))
-  (unless (and root (gdev-launch--personal-profiles root))
-    (gdev-launch-refresh-native-profile (or root (gdev-default-directory))))
-  (let* ((root (or root (gdev-launch-profile-root nil t)))
+           (with-current-buffer (window-buffer editor) (gdev-launch-operation-root)))))
+  (let* ((root (gdev-launch-refresh-native-profile (or root (gdev-default-directory)) root))
          (profiles (gdev-launch-profiles-for root))
          (automatic "Automatico"))
     (unless profiles
@@ -280,12 +299,30 @@ Con KEYS uguale a t accetta tutte le chiavi di tipo keyword."
       (when profile (gdev-launch--options profile root))
       ;; Le schede duplicate possono condividere la lista fino alla prima modifica.
       (setq choices (assoc-delete-all root (copy-sequence choices)))
-      (when profile (push (cons root selection) choices))
+      (push (cons root (if profile selection :automatic)) choices)
       (if gdev-layout-mode
           (gdev-workspace-state-set 'gdev-launch-selections choices)
         (setq gdev-launch--standalone-selections choices))
       (run-hooks 'gdev-launch-selection-change-hook)
       profile)))
+
+(defun gdev-launch-working-directory (root options)
+  "Cartella di lavoro delle operazioni di ROOT secondo OPTIONS."
+  (file-name-as-directory (expand-file-name (or (plist-get options :cwd) ".") root)))
+
+(defun gdev-launch--exec-path (environment)
+  "Risolvi il percorso di ricerca nell'ambiente di compilazione ENVIRONMENT."
+  (if-let* ((path (seq-find (lambda (var) (string-prefix-p "PATH=" var)) environment)))
+      (parse-colon-path (substring path 5))
+    exec-path))
+
+(defun gdev-launch-executable (program directory environment)
+  "Trova PROGRAM in DIRECTORY con gli assegnamenti del profilo ENVIRONMENT."
+  (let ((default-directory directory)
+        (exec-path (gdev-launch--exec-path (append environment compilation-environment))))
+    (if (file-name-directory program)
+        (and (file-regular-p program) (file-executable-p program) (expand-file-name program))
+      (gdev-executable-in program directory))))
 
 (cl-defun gdev-launch--start (argv directory environment &key name scope build profile)
   "Esegui ARGV in DIRECTORY con ENVIRONMENT e mostra il pannello NAME.
@@ -293,16 +330,13 @@ NAME identifica un programma interattivo. SCOPE riserva la risorsa della
 compilazione. Con BUILD ricorda il piano di compilazione del PROFILE."
   (when name (gdev-compilation-check-idle name))
   (let* ((default-directory directory)
-         (compilation-environment (append environment compilation-environment))
-         (path (seq-find (lambda (var) (string-prefix-p "PATH=" var)) compilation-environment))
-         (exec-path (if path (parse-colon-path (substring path 5)) exec-path))
          (program (car argv)))
     (unless (or (file-remote-p directory)
-                (if (file-name-directory program)
-                    (and (file-regular-p program) (file-executable-p program))
-                  (executable-find program)))
+                (gdev-launch-executable program directory environment))
       (user-error "Strumento non disponibile: %s" program))
-    (let ((command (gdev-command-line program (cdr argv))))
+    (let* ((compilation-environment (append environment compilation-environment))
+           (exec-path (gdev-launch--exec-path compilation-environment))
+           (command (gdev-command-line program (cdr argv))))
       (if scope
           (gdev-build-start command directory scope build profile)
         (gdev-compile command name directory t)))))
@@ -398,10 +432,8 @@ Con EXECUTABLE richiedi anche il permesso di esecuzione."
 (defun gdev-launch-dispatch (phase &optional ask-options)
   "Esegui PHASE del profilo attivo e restituisci un valore non nil.
 Con ASK-OPTIONS modifica gli argomenti per questa operazione."
-  (when-let* ((root (let ((current (gdev-launch-profile-root nil t)))
-                      (if (and current (gdev-launch--personal-profiles current))
-                          current
-                        (gdev-launch-refresh-native-profile (gdev-default-directory)))))
+  (when-let* ((root (gdev-launch-refresh-native-profile (gdev-default-directory)))
+              ((not (eq (gdev-launch--selection root) :automatic)))
               (profile (or (gdev-launch-selected root) (gdev-launch-select-profile root))))
     (let* ((options (gdev-launch--options profile root))
            (legacy-run (and (eq phase 'run) (plist-get options :legacy)))
@@ -414,8 +446,7 @@ Con ASK-OPTIONS modifica gli argomenti per questa operazione."
       (when (or command legacy-run)
         (gdev-use-project-tools root)
         (gdev-require-project-environment)
-        (let* ((directory (gdev-launch--directory
-                           (expand-file-name (or (plist-get options :cwd) ".") root)))
+        (let* ((directory (gdev-launch-working-directory root options))
                (environment (plist-get options :env))
                (debugging (eq phase 'debug))
                (argv (if (or legacy-run debugging) (plist-get debug :args) (cdr command)))

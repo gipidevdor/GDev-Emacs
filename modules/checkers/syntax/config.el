@@ -212,6 +212,28 @@
   (with-current-buffer (window-buffer window)
     (derived-mode-p 'flymake-diagnostics-buffer-mode 'flymake-project-diagnostics-mode)))
 
+(defun gdev-checkers--document-available-p ()
+  "Verifica Flymake nell'editor su cui agirà il comando, senza spostare il fuoco."
+  (when-let* ((editor (gdev-layout-editor)))
+    (with-current-buffer (window-buffer editor)
+      (bound-and-true-p flymake-mode))))
+
+(defun gdev-checkers--project-available-p ()
+  "Verifica il progetto dell'editor senza aprire connessioni dal menu."
+  (when-let* ((editor (gdev-layout-editor)))
+    (with-current-buffer (window-buffer editor)
+      (and (or (not (file-remote-p default-directory))
+               (file-remote-p default-directory nil t))
+           (project-current nil)))))
+
+(put 'gdev-checkers-document-problems 'gdev-menu-available #'gdev-checkers--document-available-p)
+(put 'gdev-checkers-project-problems 'gdev-menu-available #'gdev-checkers--project-available-p)
+(put 'gdev-checkers-toggle-problems 'gdev-menu-available
+     (lambda ()
+       (or (when-let* ((panel (gdev-layout--panel))) (gdev-checkers-panel-p panel))
+           (gdev-checkers--document-available-p)
+           (gdev-checkers--project-available-p))))
+
 (defun gdev-checkers-toggle-errors ()
   "Alterna tutti i livelli e i soli errori nel pannello corrente."
   (interactive)

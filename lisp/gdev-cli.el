@@ -48,6 +48,8 @@
 (declare-function gdev-doctor-json "gdev-doctor" (results))
 (declare-function gdev-install-standard-entry "gdev-install" (&optional home-directory))
 (declare-function gdev-install-macos-application "gdev-install" (&optional directory))
+(declare-function gdev-install-check-entry-paths "gdev-install" (&optional home-directory))
+(declare-function gdev-install-process-environment "gdev-install" ())
 (declare-function gdev-audit-inventory "../modules/ui/workbench/gdev-audit" (mode-specs))
 (declare-function gdev-command-guide-insert-voice "gdev-command-guide" (&optional source-buffer))
 (declare-function gdev-key-guide-insert-bindings "gdev-key-guide" (&optional documented-globals))
@@ -150,12 +152,12 @@ Errori e annullamenti interrompono il gruppo del processo prima di uscire."
 Aggiunge quelli dei pacchetti inclusi se INCLUDE-BUNDLED è non nil."
   (append (cl-remove-if (lambda (file) (string-suffix-p "/gdev-cli.el" file))
                         (directory-files (gdev-config-file "lisp/") t "\\`gdev-.*\\.el\\'"))
-          (unless (gdev-module-p :ui 'workbench)
+          (unless (gdev-module--configured-declaration :ui 'workbench)
             (gdev-module-shared-sources))
           (cl-loop for (category module . _) in gdev-modules
                    append (gdev-module-source-files category module))
           (cl-loop for (module . _) in gdev-auto-modules-catalogue
-                   unless (gdev-module-p :lang module)
+                   unless (gdev-module--configured-declaration :lang module)
                    when (file-regular-p (gdev-module-file :lang module ".el"))
                    append (gdev-module-source-files :lang module))
           (when include-bundled
@@ -426,6 +428,10 @@ ARGUMENTS può contenere -u per aggiornare prima tutti i pacchetti."
 Un profilo nominato conserva gli ingressi grafici globali esistenti.
 ARGUMENTS può contenere --global-launchers per sceglierlo esplicitamente
 anche per l'applicazione dedicata e l'icona Emacs ordinaria su macOS."
+  (when (and (eq system-type 'darwin)
+             (or (not gdev-active-profile) (member "--global-launchers" arguments)))
+    (require 'gdev-install)
+    (gdev-install-check-entry-paths))
   (gdev-cli--step "Configurazione privata")
   (make-directory (gdev-user-file "snippets/") t)
   (dolist (name gdev-private-config-names)
@@ -442,7 +448,6 @@ anche per l'applicazione dedicata e l'icona Emacs ordinaria su macOS."
       (if (and gdev-active-profile (not (member "--global-launchers" arguments)))
           (gdev-cli--say "Profilo %s pronto. Per sceglierlo nelle icone Emacs e GDev-Emacs.app: gdev --profile %s install --global-launchers"
                          gdev-active-profile gdev-active-profile)
-        (require 'gdev-install)
         (gdev-cli--say "Ingresso grafico: %s" (gdev-install-macos-application))
         (let ((entry (gdev-install-standard-entry)))
           (gdev-cli--say "Anche l'icona Emacs ordinaria carica GDev: %s" (plist-get entry :entry))
@@ -524,6 +529,7 @@ anche per l'applicazione dedicata e l'icona Emacs ordinaria su macOS."
 Senza ARGUMENTS verifica la versione scelta con gdev.referenceRef nella
 configurazione locale Git. --reference REF sceglie un altro riferimento;
 --development richiede invece esplicitamente il ramo corrente non consolidato."
+  (require 'gdev-install)
   (gdev-cli--step "Copia di lavoro di GDev-Emacs")
   (unless (file-exists-p (gdev-config-file ".git"))
     (user-error "Esegui gdev upgrade da una copia di lavoro Git"))
@@ -559,7 +565,8 @@ configurazione locale Git. --reference REF sceglie un altro riferimento;
     (unless (equal before (gdev-cli--git "rev-parse" "HEAD"))
       (gdev-state-db-set "aggiornamento" (file-truename gdev-config-directory) "revisione_precedente" before)))
   ;; Il registro e il codice di sync devono appartenere alla nuova revisione.
-  (let* ((process-environment (copy-sequence process-environment))
+  ;; Risolvi i percorsi relativi prima di cambiare cartella per il figlio.
+  (let* ((process-environment (gdev-install-process-environment))
          (default-directory gdev-config-directory)
          (status (progn
                    (setenv "EMACS" (expand-file-name invocation-name invocation-directory))
@@ -583,6 +590,19 @@ configurazione locale Git. --reference REF sceglie un altro riferimento;
       (gdev-cli--say "Integrazione pronta per la revisione")
       0)))
 
+(defun gdev-cli--recovery-clean-p (checkout commit)
+  "Controlla che CHECKOUT contenga solo i sorgenti integri di COMMIT."
+  (and (not (file-symlink-p checkout))
+       (file-regular-p (expand-file-name ".git" checkout))
+       (file-regular-p (expand-file-name "init.el" checkout))
+       (file-readable-p (expand-file-name "init.el" checkout))
+       (condition-case nil
+           (and (equal commit (gdev-cli--git "-C" checkout "rev-parse" "HEAD"))
+                ;; Anche un .elc ignorato può cambiare il codice all'avvio.
+                (string-empty-p (gdev-cli--git "-C" checkout "status" "--porcelain"
+                                              "--untracked-files=all" "--ignored")))
+         (user-error nil))))
+
 (defun gdev-cli-rollback (&optional revision)
   "Prepara un'istanza isolata di GDev alla REVISION precedente."
   (let* ((requested (or revision (gdev-cli--previous-revision)))
@@ -590,14 +610,24 @@ configurazione locale Git. --reference REF sceglie un altro riferimento;
                      (gdev-cli--git "rev-parse" "--verify" "--end-of-options"
                                     (concat requested "^{commit}"))
                    (user-error "Indica una revisione, per esempio gdev rollback HEAD~1")))
-         (recovery (gdev-state-file (concat "recupero/" commit "/")))
+         (base (gdev-state-file (concat "recupero/" commit)))
+         (number 0)
+         (recovery base)
          (checkout (expand-file-name "sorgenti" recovery)))
+    ;; Non riparare né sovrascrivere una copia che potrebbe contenere lavoro
+    ;; personale. Riusa la prima alternativa integra anche alla prossima richiesta.
+    (while (or (file-symlink-p recovery)
+               (and (or (file-exists-p checkout) (file-symlink-p checkout))
+                    (not (gdev-cli--recovery-clean-p checkout commit))))
+      (gdev-cli--say "Copia di recupero diversa o incompleta conservata in %s"
+                     (abbreviate-file-name recovery))
+      (setq recovery (format "%s-%d" base (cl-incf number))
+            checkout (expand-file-name "sorgenti" recovery)))
     (unless (file-exists-p checkout)
       (make-directory recovery t)
-      (gdev-cli--git "worktree" "add" "--detach" checkout commit))
-    (unless (and (file-exists-p (expand-file-name ".git" checkout))
-                 (equal commit (gdev-cli--git "-C" checkout "rev-parse" "HEAD")))
-      (user-error "La copia di recupero non corrisponde alla revisione richiesta"))
+      (gdev-cli--git "worktree" "add" "--detach" checkout commit)
+      (unless (gdev-cli--recovery-clean-p checkout commit)
+        (user-error "La copia di recupero è incompleta o diversa dalla revisione richiesta")))
     (gdev-cli--say "Revisione %s pronta in %s" (substring commit 0 12) (abbreviate-file-name checkout))
     (gdev-cli--say "Avviala con")
     (gdev-cli--say "  env -u GDEV_PROFILE GDEV_USER_DIR=%s GDEV_STATE_DIR=%s %s"

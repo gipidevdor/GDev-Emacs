@@ -107,7 +107,10 @@
         (x-popup-dialog t (list prompt '("Sì" . t) '("No" . nil)))
       (funcall ask prompt))))
 
-(dolist (function '(y-or-n-p message-box message-or-box x-file-dialog))
+;; C-x C-f passa dal minibuffer anche su macOS. Traduci prima della scelta
+;; dell'interfaccia, lasciando intatti percorso, cronologia e completamento.
+(dolist (function '(read-file-name read-directory-name y-or-n-p
+                    message-box message-or-box x-file-dialog))
   (advice-add function :filter-args #'gdev-dialog--prompt-args))
 (when (fboundp 'ns-read-file-name)
   (advice-add 'ns-read-file-name :filter-args #'gdev-dialog--prompt-args))

@@ -215,10 +215,9 @@ viene interrogato qui, durante una richiesta, mai nel ridisegno."
 Con REPEAT usa l'ultima attività eseguita in questo progetto."
   (interactive)
   (let* ((editor (gdev-layout-editor))
-         (directory (with-current-buffer (if editor (window-buffer editor) (current-buffer))
-                      (gdev-default-directory t)))
          (root (or (bound-and-true-p project-current-directory-override)
-                   (gdev-project-operation-context-root directory)))
+                   (with-current-buffer (if editor (window-buffer editor) (current-buffer))
+                     (gdev-launch-operation-root (gdev-default-directory t)))))
          (default-directory root)
          (key (file-name-as-directory (abbreviate-file-name root))))
     (gdev-use-project-tools root)
@@ -889,17 +888,14 @@ nuovo albero; il motore gestisce poi l'invalidazione dei propri metadati."
      root (lambda () (car (gdev-build--command-scope action root))))))
 
 (defun gdev-build--root ()
-  "Restituisce la cartella del progetto scelta dal linguaggio attivo."
-  (let ((default-directory (gdev-default-directory)))
-    (or (bound-and-true-p project-current-directory-override)
-      ;; Il linguaggio sceglie solo per il documento, non per «Cambia progetto».
-      (when-let* ((resolver (gdev-handler :build-root))) (funcall resolver))
-      (gdev-project-operation-context-root default-directory))))
+  "Usa il contesto operativo comune a F7, profili e controllo del progetto."
+  (or (bound-and-true-p project-current-directory-override)
+      (gdev-launch-operation-root)))
 
 (defun gdev-build--run (action)
   "Esegue ACTION per il progetto corrente nel suo buffer di compilazione."
-  (let* ((profile (car (gdev-launch-selected (gdev-launch-profile-root nil t))))
-         (root (gdev-build--root))
+  (let* ((root (gdev-build--root))
+         (profile (car (gdev-launch-selected root)))
          (default-directory root))
     (gdev-use-project-tools root)
     (gdev-require-project-environment)
@@ -1032,10 +1028,8 @@ Con FROM-USER, vero da tastiera e menu, agisce sul documento attivo."
   (interactive (list t))
   (gdev-call-for-document
    (lambda ()
-     (let* ((profile-root (gdev-launch-profile-root nil t))
-            (profile (gdev-launch-selected profile-root))
-            (root (if (and profile (plist-get (gdev-launch--options profile profile-root) :build))
-                      profile-root (gdev-build--root)))
+     (let* ((root (gdev-build--root))
+            (profile (gdev-launch-selected root))
             (plan (gdev-build-last-plan root (car profile))))
        (if plan
            (gdev-build-execute-plan plan)

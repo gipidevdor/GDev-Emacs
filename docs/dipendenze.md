@@ -222,6 +222,7 @@ I nomi seguenti affiancano la denominazione GDev all’identificatore originale.
 | vundo GDev | `vundo` | API e dichiarazioni aggiornate; compatibilità con Emacs 30.1 e compilazione senza avvisi obsoleti. |
 | web-mode GDev | `web-mode` | Variabili locali inizializzate senza alterare i valori globali. |
 | web-server GDev | `web-server` | Chiusure lessicali e API cl-lib esplicite per le risposte asincrone. |
+| [YAML GDev](../vendor/elpa/yaml-1.2.4/yaml.el) | [yaml.el 1.2.4](https://github.com/zkry/yaml.el/tree/5546f36bde24a9a8c1934e0f6ce205cd41d72537) | Selezione delle regole della grammatica con `cl-case`. Su Emacs 30.1 il caricamento dai sorgenti rispetta il limite di valutazione predefinito anche quando Hit carica Forge. |
 | yasnippet GDev | `yasnippet` | Filtro degli avvisi dichiarato dinamicamente anche su Emacs 30.1. Esito del caricamento in italiano. |
 | yasnippet-snippets GDev | `yasnippet-snippets` | API e dichiarazioni aggiornate; compatibilità con Emacs 30.1 e compilazione senza avvisi obsoleti. |
 

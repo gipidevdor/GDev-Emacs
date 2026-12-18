@@ -131,6 +131,23 @@ Le risposte si consegnano con `reply'; `requests' elenca gli argomenti."
       (should (string-match-p "Tutte" (buffer-string)))
       (should (string-match-p "#214" (buffer-string))))))
 
+(ert-deftest gdev-test-hithub-controls-survive-replies-and-reflow ()
+  "La sezione e il filtro conservano il fuoco anche quando cambiano etichetta."
+  (gdev-test-hithub--load)
+  (gdev-test-hithub--with-view
+    (goto-char (point-min))
+    (search-forward "Richieste")
+    (backward-char)
+    (reply '("pr" "list") gdev-test-hithub--pulls)
+    (should (string-match-p "Richieste  3" (button-label (button-at (point)))))
+    (goto-char (text-property-any (point-min) (point-max) 'gdev-ui-command 'gdev-github-view-toggle-filter))
+    (call-interactively (key-binding (kbd "RET")))
+    (reply '("pr" "list") "[]")
+    (should (string-search "Tutte" (button-label (button-at (point)))))
+    (cl-letf (((symbol-function 'gdev-github-view--width) (lambda () 35)))
+      (gdev-github-view--redraw))
+    (should (eq (get-text-property (point) 'gdev-ui-command) #'gdev-github-view-toggle-filter))))
+
 (ert-deftest gdev-test-hithub-overview-states-and-sections ()
   "Stato vuoto con azione, errore con «Riprova» e accesso, cambio di sezione."
   (gdev-test-hithub--load)
@@ -218,6 +235,13 @@ Le risposte si consegnano con `reply'; `requests' elenca gli argomenti."
                                   "ui" "@lucia" "Descrive il cambiamento." "Conversazione · 2"))
                 (should (string-match-p (regexp-quote expected) text)))
               (should (< (string-match "Primo" text) (string-match "Secondo" text))))
+            (goto-char (point-min))
+            (search-forward "Controlli")
+            (backward-char)
+            (cl-letf (((symbol-function 'gdev-github-view--width)
+                       (lambda () (gdev-ui-string-pixel-width "  ✓ Controlli  "))))
+              (gdev-github-view--redraw))
+            (should (string-search "Controlli" (button-label (button-at (point)))))
             ;; Il cambio di tema ridisegna dai dati ricevuti.
             (let ((inhibit-read-only t)) (erase-buffer))
             (gdev-github-view--redraw-all)
@@ -450,8 +474,9 @@ Le risposte si consegnano con `reply'; `requests' elenca gli argomenti."
     (should (equal (cdr (which-key--maybe-replace (cons "C-c x" "gdev-rename-thing")))
                    "rename-thing")))
   (should (equal (gdev-menu--command-label 'magit-edit-thing) "Modifica l'elemento"))
-  (should (equal (gdev-menu--command-label 'magit-log-buffer-file) "Hit · log buffer file"))
-  (should (equal (gdev-menu--command-label 'gdev-git-status) "Git status")))
+  (should (equal (gdev-menu--command-label 'magit-log-buffer-file) "Cronologia del file"))
+  (should (equal (gdev-menu--command-label 'gdev-git-status) "Stato Git"))
+  (should (equal (gdev-menu--command-label 'magit-branch-checkout) "Cambia ramo")))
 
 ;;;; Nomi GDev in M-x
 

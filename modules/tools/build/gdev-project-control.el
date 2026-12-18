@@ -28,6 +28,30 @@
   (gdev-ui-view-setup 'document)
   (setq-local truncate-lines nil))
 
+(defun gdev-project-control--operation (tool directory environment configured)
+  "Osserva TOOL in DIRECTORY con ENVIRONMENT e cartella valida se CONFIGURED."
+  (let ((executable (and configured tool
+                         (gdev-launch-executable tool directory environment))))
+    (list :tool tool :executable executable
+          :state (gdev-project-operation-decision
+                  t gdev-project-environment-status
+                  (or (not configured) (null tool) executable) configured nil t))))
+
+(defun gdev-project-control--profile-operations (options directory)
+  "Verifica ogni comando di OPTIONS nella cartella di lavoro DIRECTORY."
+  (let ((configured (file-directory-p directory)))
+    (cl-loop for (phase . key) in gdev-project-operation-phases
+             for value = (plist-get options key)
+             when value
+             collect
+             (cons phase
+                   (if (eq phase 'debug)
+                       (gdev-project-control--operation
+                        (car (plist-get value :adapter-command)) directory
+                        (plist-get value :adapter-env) configured)
+                     (gdev-project-control--operation
+                      (car value) directory (plist-get options :env) configured))))))
+
 (defun gdev-project-control-observe (root)
   "Osserva ROOT senza avviare programmi o costruire comandi interattivi."
   (let* ((profile (gdev-launch-selected root))
@@ -37,22 +61,26 @@
                      (gdev-project-build-provider root)
                      (gdev-project-language-provider root)))
          (contract (assq system gdev-project-operation-contracts))
-         (tool (if profile (car (or (plist-get options :build) (plist-get options :test)
-                                    (plist-get options :configure) (plist-get options :run)))
-                 (cond ((eq system 'java) (gdev-java-build-program root))
-                       ((and (eq system 'make) (boundp 'gdev-make-program))
-                        (symbol-value 'gdev-make-program))
-                       (t (nth 2 contract)))))
-         (directory (if profile (expand-file-name (or (plist-get options :cwd) ".") root) root))
-         (executable (and tool (gdev-executable-in tool directory)))
-         (state (gdev-project-operation-decision
-                 contract gdev-project-environment-status (or (null tool) executable) t nil t)))
+         (directory (gdev-launch-working-directory root options))
+         (operations (and profile (gdev-project-control--profile-operations options directory)))
+         (summary (or (cdr (seq-find (lambda (entry) (not (eq (plist-get (cdr entry) :state) 'ready)))
+                                     operations))
+                      (alist-get 'build operations) (cdar operations)))
+         (tool (cond (profile (plist-get summary :tool))
+                     ((eq system 'java) (gdev-java-build-program root))
+                     ((and (eq system 'make) (boundp 'gdev-make-program))
+                      (symbol-value 'gdev-make-program))
+                     (t (nth 2 contract))))
+         (executable (if profile (plist-get summary :executable)
+                       (and tool (gdev-executable-in tool directory))))
+         (state (or (plist-get summary :state)
+                    (gdev-project-operation-decision
+                     (and (not profile) contract) gdev-project-environment-status
+                     (or (null tool) executable) t nil t))))
     (list :root root :system system :name (or (nth 1 contract) "Da definire")
           :profile (car profile) :tool tool :executable executable :state state
-          :phases (if profile
-                      (cl-loop for (phase . key) in gdev-project-operation-phases
-                               when (plist-get options key) collect phase)
-                    (nth 3 contract))
+          :directory directory :operations operations
+          :phases (if profile (mapcar #'car operations) (nth 3 contract))
           :environment gdev-project-environment-status :detail gdev-project-environment-detail)))
 
 (defun gdev-project-control--call (command root origin)
@@ -81,10 +109,15 @@
     (insert (propertize "Controllo del progetto" 'face 'gdev-ui-view-title) "\n\n")
     (insert "Cartella: " (abbreviate-file-name root) "\n"
             "Sistema: " (plist-get observation :name) "\n"
-            "Profilo: " (or (plist-get observation :profile) "Automatico, dai file del progetto") "\n\n")
+            "Profilo: " (or (plist-get observation :profile) "Automatico, dai file del progetto") "\n")
+    (when-let* ((directory (plist-get observation :directory))
+                ((not (equal directory root))))
+      (insert "Cartella di lavoro: " (abbreviate-file-name directory) "\n"))
+    (insert "\n")
     (insert (propertize
              (pcase (plist-get observation :state)
                ('ready "Motore disponibile") ('missing-tool "Strumento del motore non trovato")
+               ('needs-configuration "Cartella di lavoro non disponibile")
                ('preparing "Ambiente in preparazione") ('blocked "Ambiente non disponibile")
                (_ "Operazioni da dichiarare"))
              'face (if (eq (plist-get observation :state) 'ready) 'gdev-ui-status-success 'gdev-ui-status-warning)) "\n")
@@ -96,11 +129,24 @@
     (dolist (entry '((build "Compila" gdev-build) (configure "Configura compilazione…" gdev-build-configure)
                      (test "Esegui tutti i test" gdev-build-test)))
       (when (memq (car entry) (plist-get observation :phases))
-        (gdev-project-control--button (cadr entry) (nth 2 entry) root origin) (insert "\n")))
+        (gdev-project-control--button (cadr entry) (nth 2 entry) root origin)
+        (when-let* ((operation (alist-get (car entry) (plist-get observation :operations))))
+          (pcase (plist-get operation :state)
+            ('missing-tool
+             (insert (propertize (concat " · Strumento non trovato: " (plist-get operation :tool))
+                                 'face 'gdev-ui-status-warning)))
+            ('ready
+             (insert (propertize (concat " · " (plist-get operation :tool))
+                                 'face 'gdev-ui-secondary 'help-echo (plist-get operation :executable))))))
+        (insert "\n")))
     (when (or (eq (plist-get observation :system) 'make) (gdev-build-configured-tasks root))
       (gdev-project-control--button "Scegli attività…" #'gdev-run-project-task root origin) (insert "\n"))
     (when (gdev-launch-profiles-for root)
-      (gdev-project-control--button "Scegli profilo…" #'gdev-launch-select-profile root origin) (insert "\n"))
+      (gdev-project-control--button
+       "Scegli profilo…"
+       (lambda () (gdev-launch-select-profile root) (gdev-project-control-show root))
+       root origin)
+      (insert "\n"))
     (if (gdev-project-trusted-p root)
         (gdev-project-control--button "Aggiorna ambiente" #'gdev-refresh-project-environment root origin)
       (gdev-project-control--button "Autorizza ambiente…" (lambda () (gdev-trust-project root)) root origin))
@@ -137,7 +183,7 @@
   (gdev-call-for-document
    (lambda ()
      (let* ((root (or root (gdev-build--root))) (origin (current-buffer))
-            (configuration-error (condition-case failure (progn (gdev-launch-refresh-native-profile root) nil)
+            (configuration-error (condition-case failure (progn (gdev-launch-refresh-native-profile root root) nil)
                                    (error (error-message-string failure))))
             (observation (gdev-project-control-observe root))
             (buffer (get-buffer-create (format "*Progetto · %s*" (abbreviate-file-name root)))))

@@ -47,6 +47,7 @@
 (defvar yas-wrap-around-region)
 (defvar yas-selected-text)
 (defvar yas-indent-line)
+(defvar yas-snippet-dirs)
 (defvar yas-good-grace)
 (defvar yasnippet-snippets-dir)
 
@@ -81,6 +82,18 @@ Lascia i PROMPT per modalità e abbreviazioni al completamento di YASnippet."
   ;; antenati di typescript-ts-mode in Emacs 31.
   (yas-activate-extra-mode 'js-mode))
 
+(defun gdev-snippets--reload (reload &rest arguments)
+  "Carica con RELOAD e ARGUMENTS le raccolte presenti nel profilo.
+La cartella privata resta la prima destinazione di scrittura di YASnippet
+anche quando il profilo non contiene ancora alcun frammento."
+  (let* ((private (gdev-user-file "snippets/"))
+         (yas-snippet-dirs
+          (if (and (consp yas-snippet-dirs) (member private yas-snippet-dirs)
+                   (not (file-exists-p (directory-file-name private))))
+              (remove private yas-snippet-dirs)
+            yas-snippet-dirs)))
+    (apply reload arguments)))
+
 (use-package yasnippet
   :ensure t
   :hook (((prog-mode conf-mode text-mode) . yas-minor-mode)
@@ -92,7 +105,9 @@ Lascia i PROMPT per modalità e abbreviazioni al completamento di YASnippet."
   :custom
   (yas-verbosity 1)
   (yas-triggers-in-field t)
-  (yas-prompt-functions '(gdev-snippets--completing-prompt yas-completing-prompt)))
+  (yas-prompt-functions '(gdev-snippets--completing-prompt yas-completing-prompt))
+  :config
+  (advice-add 'yas-reload-all :around #'gdev-snippets--reload))
 
 ;; Una grande raccolta già pronta, caricata per modalità al primo utilizzo.
 (use-package yasnippet-snippets

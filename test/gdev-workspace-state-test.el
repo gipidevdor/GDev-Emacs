@@ -452,6 +452,10 @@
           (split-window-right)
           (tab-bar-rename-tab "Da riprendere")
           (gdev-workspaces-save)
+          ;; La copia ha la stessa geometria ma un'identità distinta.
+          ;; Una semplice rinomina ora conserva la scheda salvata.
+          (tab-bar-duplicate-tab)
+          (tab-bar-close-tab-by-name "Da riprendere")
           (tab-bar-rename-tab "In uso")
           (let (attempted)
             (cl-letf (((symbol-function 'window-state-put)
@@ -645,6 +649,7 @@
              :tabs ((:name "Sessione di prova" :files (,draft ,ordinary ,previous)))
              :drafts ((,draft :name "bozza.txt" :file ,draft :modified t
                         :modtime ,(file-attribute-modification-time (file-attributes draft))
+                        :sha256 ,(secure-hash 'sha256 "testo sul disco")
                         :text "testo della bozza"))))
           (let ((workspace (gdev-workspace-state-current)))
             (should (eq (condition-case nil (gdev-workspaces-restore) (quit 'annullato)) 'annullato))

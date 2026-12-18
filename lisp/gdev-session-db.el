@@ -36,6 +36,19 @@
 (defun gdev-session-db--key (kind name)
   (if (equal kind "bozza") (list 'bozza name) name))
 
+(defun gdev-session-db--draft-version (draft)
+  "Codifica data e impronta di DRAFT nel campo letterale data_modifica."
+  (let ((date (plist-get draft :modtime))
+        (hash (plist-get draft :sha256)))
+    (gdev-state-db--print (if hash (list :modtime date :sha256 hash) date))))
+
+(defun gdev-session-db--read-draft-version (literal)
+  "Leggi la versione della bozza da LITERAL, anche se contiene solo la data."
+  (let ((version (and literal (gdev-state-db--read-literal literal))))
+    (pcase version
+      (`(:modtime ,_ :sha256 ,_) version)
+      (_ (list :modtime version)))))
+
 (defun gdev-session-db--write-tab (db session position record)
   (sqlite-execute db "INSERT INTO ambito(tipo) VALUES('spazio')")
   (let ((scope (caar (sqlite-select db "SELECT last_insert_rowid()"))))
@@ -74,7 +87,7 @@ Con PROTECT conserva anche la sessione non ripresa."
                         (append (list id) (gdev-session-db--ref key)
                                 (list (plist-get draft :name) (when-let* ((mode (plist-get draft :mode))) (symbol-name mode))
                                       (plist-get draft :directory) (plist-get draft :file)
-                                      (gdev-state-db--print (plist-get draft :modtime))
+                                      (gdev-session-db--draft-version draft)
                                       (if (plist-get draft :modified) 1 0)
                                       (if (plist-get draft :base64) 1 0) (plist-get draft :text)))))
       id)))
@@ -113,9 +126,11 @@ Con PROTECT conserva anche la sessione non ripresa."
             :drafts (cl-loop for (kind ref title mode folder file date modified binary content)
                              in (sqlite-select db "SELECT tipo,riferimento,nome,modalita,cartella,percorso,data_modifica,modificata,binaria,testo FROM bozza WHERE id_sessione=? ORDER BY tipo,riferimento" key)
                              collect (cons (gdev-session-db--key kind ref)
-                                           (list :name title :mode (and mode (intern mode)) :directory folder
-                                                 :file file :modtime (and date (gdev-state-db--read-literal date)) :modified (= modified 1)
-                                                 :base64 (= binary 1) :text content)))))))
+                                           (append (list :name title :mode (and mode (intern mode)) :directory folder
+                                                         :file file)
+                                                   (gdev-session-db--read-draft-version date)
+                                                   (list :modified (= modified 1) :base64 (= binary 1)
+                                                         :text content))))))))
 
 (provide 'gdev-session-db)
 ;;; gdev-session-db.el ends here

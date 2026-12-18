@@ -16,6 +16,56 @@
 (require 'ibuffer)
 (require 'package)
 
+(ert-deftest gdev-ibuffer-test-italian-view-preserves-native-targets ()
+  "I nomi visibili, le intestazioni e i conteggi sono italiani anche dopo il ridisegno."
+  (package-activate-all)
+  (require 'gdev-core)
+  (require 'gdev-command-sidebar)
+  (load (gdev-module-file :emacs 'ibuffer ".el") nil t t)
+  (let* ((name "*Documenti e strumenti*")
+         (existing (get-buffer name)))
+    (unwind-protect
+        (save-window-excursion
+          (call-interactively (key-binding (kbd "C-x C-b")))
+          (should (equal (buffer-name) name))
+          (should (equal (nth 2 (gdev-command-sidebar--context (selected-window)))
+                         "Documenti e strumenti"))
+          (should (equal (gdev-ibuffer--filter '(and (name . "build") (not (modified))))
+                         " [Tutti [Nome · build] [Escludi [Modificati]]]"))
+          (ibuffer-update nil)
+          (should (string-match-p "[0-9]+ voci" (buffer-string)))
+          (should-not (string-match-p "\\b\\(buffers?\\|files\\|processes\\)\\b"
+                                      (buffer-substring-no-properties
+                                       (previous-single-property-change (point-max) 'ibuffer-summary)
+                                       (point-max))))
+          (dolist (entry '(("*scratch*" . "Appunti") ("*Messages*" . "Messaggi")))
+            (ibuffer-jump-to-buffer (car entry))
+            (should (eq (ibuffer-current-buffer) (get-buffer (car entry))))
+            (let ((line (buffer-substring-no-properties (line-beginning-position) (line-end-position))))
+              (should (string-search (cdr entry) line))
+              (should-not (string-search (car entry) line))))
+          (dolist (text '("Updating buffer list..." "Updating buffer list...done"
+                          "Formats have changed, recompiling..." "Formats have changed, recompiling...done"))
+            (should (gdev-core--echo-italian text)))
+          (should-not (gdev-core--echo-italian "log: Updating buffer list...")))
+      (when (and (not existing) (get-buffer name)) (kill-buffer name)))))
+
+(ert-deftest gdev-ibuffer-test-summary-separates-processes-and-files ()
+  "Un terminale senza file non aumenta il conteggio dei file."
+  (package-activate-all)
+  (load (gdev-module-file :emacs 'ibuffer ".el") nil t t)
+  (with-temp-buffer
+    (let ((process (make-pipe-process :name "Prova" :buffer (current-buffer) :noquery t))
+          (summary (get 'ibuffer-make-column-gdev-path 'ibuffer-column-summarizer)))
+      (unwind-protect
+          (let ((terminal (ibuffer-make-column-gdev-path (current-buffer) ?\s)))
+            (should (equal (funcall summary nil) "Nessun file, nessun processo"))
+            (should (equal (funcall summary (list terminal)) "Nessun file, 1 processo"))
+            (setq-local buffer-file-name (expand-file-name "prova.txt" temporary-file-directory))
+            (let ((both (ibuffer-make-column-gdev-path (current-buffer) ?\s)))
+              (should (equal (funcall summary (list terminal both)) "1 file, 2 processi"))))
+        (delete-process process)))))
+
 (ert-deftest gdev-ibuffer-test-groups-follow-project-paths ()
   "Lo stesso nome di cartella e un alias locale non fanno perdere gruppi."
   (skip-unless (executable-find "git"))

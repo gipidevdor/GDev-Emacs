@@ -2,7 +2,7 @@
 
 ## Installa e apri un progetto
 
-Su macOS servono [Homebrew](https://brew.sh/) e gli strumenti da riga di comando di Apple, che puoi installare con `xcode-select --install`. Scarica i sorgenti e avvia il programma di installazione.
+Su macOS servono [Homebrew](https://brew.sh/) e gli strumenti da riga di comando di Apple, che puoi installare con `xcode-select --install`. Scegli una cartella esterna a `~/.emacs.d`, per esempio Documenti. L'installazione si ferma se la copia di sicurezza sposterebbe anche i sorgenti di GDev.
 
 ```sh
 git clone https://github.com/gipidevdor/GDev-Emacs.git
@@ -288,6 +288,12 @@ diretto alla revisione verificata. Una configurazione mancante, una ricevuta
 non consolidata o una firma non valida interrompono l'aggiornamento prima del
 cambio dei sorgenti. Il ramo corrente si segue soltanto con `--development`;
 questo percorso non attesta una Versione di riferimento.
+
+Se hai indicato cartelle relative per il profilo, lo stato o gli strumenti,
+`gdev upgrade` le risolve dalla cartella in cui hai lanciato il comando.
+La sincronizzazione successiva usa gli stessi percorsi.
+Quando una copia di recupero è stata modificata, `gdev rollback` la conserva
+e prepara una copia distinta della revisione richiesta.
 
 Da Emacs, `M-x gdev-env-refresh` aggiorna l'ambiente in secondo piano.
 La lettura della shell scade dopo cinque secondi; fino a un risultato

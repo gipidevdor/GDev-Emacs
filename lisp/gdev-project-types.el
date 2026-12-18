@@ -186,12 +186,31 @@ Con CACHED consulta solo il documento e lo spazio, senza interrogare project.el.
                  limit
                project))))))
 
-(defun gdev-project-operation-context-root (&optional directory boundary)
+(defvar gdev-project--resolving-language nil
+  "Coppia (DIRECTORY . CONFINE) durante la risoluzione della radice del linguaggio.")
+
+(defun gdev-project-operation-context-root (&optional directory boundary personal)
   "Risolvi il contesto operativo di DIRECTORY rispettando BOUNDARY.
-Solo senza confini la ricerca risale fino al primo manifesto disponibile."
+Per il documento corrente, il manifesto del linguaggio può individuare
+un sottoprogetto. Una cartella scelta esplicitamente resta prioritaria.
+Ammetti la cartella personale PERSONAL entro il progetto rilevato o in
+assenza di un progetto riconoscibile."
   (let* ((directory (file-name-as-directory (expand-file-name (or directory (gdev-default-directory)))))
          (limit (or boundary (gdev-project-operation-boundary directory)))
-         (root (gdev-project-operation-root directory limit)))
+         (resolver (and (not boundary) (not gdev-project--resolving-language)
+                        (not (bound-and-true-p project-current-directory-override))
+                        (equal directory default-directory)
+                        (gdev-handler :build-root)))
+         (detected (or (when resolver
+                         (let ((gdev-project--resolving-language (cons directory limit)))
+                           (funcall resolver)))
+                       (gdev-project-operation-root directory limit)))
+         (root (if (and personal (string-prefix-p personal directory)
+                        (or (string-prefix-p detected personal)
+                            (and (not limit) (equal directory detected)
+                                 (not (gdev-project-build-marked-p directory)))))
+                   personal
+                 detected)))
     (when (and (equal directory default-directory) (not boundary)
                (not (bound-and-true-p project-current-directory-override)))
       (setq gdev-project--observation
@@ -203,7 +222,9 @@ Solo senza confini la ricerca risale fino al primo manifesto disponibile."
 (defun gdev-project-language-root (directory marker)
   "Cerca MARKER da DIRECTORY entro i confini del progetto o dello spazio."
   (let* ((directory (file-name-as-directory (expand-file-name directory)))
-         (boundary (gdev-project-operation-boundary directory))
+         (boundary (if (equal directory (car gdev-project--resolving-language))
+                       (cdr gdev-project--resolving-language)
+                     (gdev-project-operation-boundary directory)))
          (candidate directory))
     (while (and marker candidate (not (funcall marker candidate)))
       (setq candidate (unless (or (equal candidate boundary)

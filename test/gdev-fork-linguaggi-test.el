@@ -33,6 +33,21 @@
           (delay-mode-hooks (set-auto-mode))
           (should (eq major-mode mode)))))))
 
+(ert-deftest gdev-test-fork-yaml-loads-source-with-standard-eval-depth ()
+  "Forge può caricare il sorgente YAML a freddo anche con Emacs 30.1."
+  (let ((source (expand-file-name "yaml.el" (gdev-bundled-package-directory 'yaml))))
+    (with-temp-buffer
+      (let ((status
+             (call-process
+              (expand-file-name invocation-name invocation-directory) nil t nil
+              "--batch" "-Q" "-l" (gdev-config-file "early-init.el")
+              "--eval" "(setq max-lisp-eval-depth 1600)"
+              "-l" source "--eval"
+              "(unless (and (= max-lisp-eval-depth 1600)
+                            (equal (gethash 'items (yaml-parse-string \"items: [1, 2]\")) [1 2]))
+                 (error \"Caricamento YAML incompleto\"))")))
+        (ert-info ((buffer-string)) (should (equal status 0)))))))
+
 (ert-deftest gdev-test-fork-yaml-preserves-sequence-order-across-aliases ()
   "Le sequenze miste conservano l'ordine anche dopo la risoluzione degli alias."
   (package-activate-all)

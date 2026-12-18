@@ -269,13 +269,22 @@
     (let* ((compilation-start-hook '(gdev-workbench-operation-compilation-start))
            (gdev-maintenance--process nil)
            (output (gdev-maintenance-run "Manutenzione di prova" "sh" "-c" "read risposta; exit 7"))
-           (process (get-buffer-process output)))
+           (process (get-buffer-process output))
+           (operation (process-get process 'gdev-workbench-operation)))
       (unwind-protect
           (progn
             (should-error (gdev-maintenance-run "Duplicata" "true") :type 'user-error)
             (process-send-string process "fine\n")
-            (gdev-test-launch--wait (lambda () (not (process-live-p process))))
+            ;; Lo stato exit può precedere la sentinella di compilazione.
+            ;; Attendi la registrazione dell'esito della stessa operazione.
+            (gdev-test-launch--wait
+             (lambda ()
+               (when-let* ((current (gdev-workbench-operation-current operation)))
+                 (not (gdev-workbench-operations--active-p current)))))
+            (should-not (process-live-p process))
+            (should (= (process-exit-status process) 7))
             (let ((record (aref (gdev-workbench-operations-log) 0)))
+              (should (equal (plist-get record :dettaglio) "Codice 7"))
               (should (equal (plist-get record :livello) "errore"))
               (should (equal (plist-get record :stato) "failed")))
             (gdev-workbench-operations-show)

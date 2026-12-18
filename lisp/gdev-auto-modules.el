@@ -90,10 +90,12 @@ Le associazioni sono ripieghi: quelle personali conservano la precedenza.")
             (makefile-gmake-mode makefile-bsdmake-mode)
             ;; Senza grammatica le funzioni *-maybe di Emacs 31 usano
             ;; fundamental-mode e saltano i comandi e il completamento.
-            (cmake-ts-mode cmake-ts-mode-maybe)
+            ;; Su Emacs 30 i nomi speciali CMakeLists.txt e go.mod
+            ;; devono precedere anche le estensioni generiche .txt e .mod.
+            (cmake-ts-mode cmake-ts-mode-maybe text-mode)
             (yaml-ts-mode yaml-ts-mode-maybe)
             (go-ts-mode go-ts-mode-maybe)
-            (go-mod-ts-mode go-mod-ts-mode-maybe)
+            (go-mod-ts-mode go-mod-ts-mode-maybe m2-mode)
             (js-mode javascript-mode)
             (typescript-ts-mode typescript-ts-mode-maybe)
             (tsx-ts-mode tsx-ts-mode-maybe javascript-mode js-mode)

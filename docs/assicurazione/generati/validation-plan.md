@@ -1,4 +1,4 @@
-<!-- Generato da GDev; non modificare. Fonti sha256:2a2503d5395c62b68bbd28344a0fb8681e64b8e9e495f4be6599491e35d98745 -->
+<!-- Generato da GDev; non modificare. Fonti sha256:d2649113e278991164c1da550208373cfe4b9e9163309a6b9d5a21b5e3d7d76d -->
 
 # Piano di validazione
 
@@ -203,7 +203,7 @@ Ogni regola nasce da un difetto corretto e vale per tutta la sua classe.
   prefisso dei suoi comandi con `gdev-keys-register-commands`, insieme alle
   etichette dei comandi che compaiono senza descrizione. which-key e i menu
   ricavati dalle mappe dei tasti mostrano quelle etichette, oppure il nome
-  GDev seguito dal resto del nome, come «Hit · log buffer file». Il nome
+  GDev seguito dal resto del nome per le estensioni prive di etichetta. Il nome
   originale del fork non compare. Con `:alias`, `M-x` e `M-X` offrono i
   comandi con il nome GDev, per esempio `hit-commit` al posto di
   `magit-commit`. I nomi originali e quelli obsoleti escono dai candidati ma

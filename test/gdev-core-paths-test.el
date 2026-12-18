@@ -212,7 +212,17 @@
 
 (ert-deftest gdev-test-core-sensitive-aliases-skip-real-backups-and-undo-storage ()
   "Salvare un alias di .env non conserva copie; un file ordinario sì."
-  (let* ((directory (make-temp-file "gdev-test-secret-storage-" t))
+  ;; Emacs esclude sempre i nomi sotto /tmp, anche se il processo figlio
+  ;; ha una propria cartella temporanea. Usa il percorso reale su macOS
+  ;; e scegli una base ammessa anche quando /tmp è una cartella su Linux.
+  (let* ((base (seq-find
+                (lambda (path)
+                  (let ((temporary-file-directory (expand-file-name "altro-temporaneo/" path))
+                        (small-temporary-file-directory nil))
+                    (and (file-directory-p path) (file-writable-p path)
+                         (normal-backup-enable-predicate (expand-file-name "normale.txt" path)))))
+                (list (file-truename temporary-file-directory) gdev-state-directory "/var/tmp/")))
+         (directory (make-temp-file (expand-file-name "gdev-test-secret-storage-" (should base)) t))
          (process-environment (copy-sequence process-environment)))
     (unwind-protect
         (progn

@@ -21,6 +21,62 @@
                                (eq command (gdev-command-sidebar--action-command action)))
                              actions)))
 
+(ert-deftest gdev-test-command-sidebar-problems-follows-filter-and-active-editor ()
+  "Il filtro cambia la riga anche a cursore fermo. Il progetto è quello dell'editor."
+  (require 'flymake)
+  (load (gdev-module-file :checkers 'syntax ".el") nil t t)
+  (gdev-test--with-layout
+    (let* ((editor (selected-window))
+           (document (generate-new-buffer "Prova filtro Problemi"))
+           (flymake-start-on-flymake-mode nil)
+           (directory (file-name-as-directory (make-temp-file "gdev-filtro-" t)))
+           (row '(view gdev-checkers-toggle-errors))
+           (command 'gdev-checkers-project-problems)
+           panel-buffer side-buffer)
+      (unwind-protect
+          (cl-letf (((symbol-function 'gdev-layout--commands-space) (lambda (_) '(125 . 0))))
+            (switch-to-buffer document)
+            (gdev-layout-mark-document)
+            (setq-local default-directory directory flymake-diagnostic-functions nil)
+            (should-not (gdev-menu-command-available-p 'gdev-checkers-document-problems))
+            (flymake-mode 1)
+            (should (gdev-menu-command-available-p 'gdev-checkers-document-problems))
+            (gdev-checkers-document-problems)
+            (let* ((panel (gdev-layout--panel))
+                   (side (progn (select-window panel) (gdev-command-sidebar-sync))))
+              (setq panel-buffer (window-buffer panel) side-buffer (window-buffer side))
+              (should-not (rassq command (gdev-menu-command-items)))
+              (should (rassq command (gdev-menu-command-items t)))
+              (should-not (gdev-test-command-sidebar--action command (gdev-command-sidebar--collect)))
+              (with-current-buffer side-buffer
+                (should (string-prefix-p "Mostra solo gli errori"
+                                         (get-text-property (gethash row gdev-command-sidebar--positions)
+                                                            'help-echo))))
+              (call-interactively (key-binding (kbd "e")))
+              (should gdev-checkers-errors-only)
+              (gdev-command-sidebar--update side panel)
+              (select-window side)
+              (goto-char (gethash row gdev-command-sidebar--positions))
+              (should (string-prefix-p "Mostra tutte le segnalazioni"
+                                       (get-text-property (point) 'help-echo)))
+              (call-interactively (key-binding (kbd "RET")))
+              (should (eq (selected-window) panel))
+              (should-not gdev-checkers-errors-only)
+              ;; La cartella del pannello resta invariata mentre cambia quella dell'editor.
+              (with-current-buffer (window-buffer editor)
+                (setq-local default-directory gdev-config-directory))
+              (cl-letf (((symbol-function 'project-current)
+                         (lambda (&rest _) (and (eq (current-buffer) document)
+                                                (equal default-directory gdev-config-directory)
+                                                (cons 'transient default-directory)))))
+                (gdev-command-sidebar--update side panel)
+                (should (rassq command (gdev-menu-command-items)))
+                (with-current-buffer side-buffer
+                  (should (gethash (list 'view command) gdev-command-sidebar--positions))))))
+        (dolist (buffer (list document side-buffer panel-buffer))
+          (when (buffer-live-p buffer) (kill-buffer buffer)))
+        (delete-directory directory t)))))
+
 (ert-deftest gdev-test-command-sidebar-discovers-module-and-view-actions ()
   "I gruppi nuovi entrano nel pannello e nel menu solo nel contesto adatto."
   (let ((gdev-tool-action-groups nil)

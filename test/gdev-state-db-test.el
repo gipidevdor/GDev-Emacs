@@ -700,6 +700,31 @@
         (should (equal (gdev-modules--merge-extras '((:completion corfu)))
                        '((:completion corfu) (:lang go) (:editor format) (:config default))))))))
 
+(ert-deftest gdev-test-state-db-enable-defaults-persists-despite-open-document ()
+  "Un documento aperto non deve sottrarre il proprio modulo al profilo."
+  (gdev-test-db--profile
+    (let ((gdev-modules nil) (gdev-module-load-times nil)
+          (gdev-auto-modules--entries nil)
+          (gdev-auto-modules--owners (make-hash-table :test #'equal))
+          (gdev-user-directory (expand-file-name "privato/" gdev-state-directory))
+          (load-path (copy-sequence load-path)))
+      (make-directory gdev-user-directory t)
+      (with-temp-file (gdev-user-file "init.el")
+        (insert ";;; -*- lexical-binding: t; -*-\n(gdev!)"))
+      (gdev-with-auto-module (:lang 'emacs-lisp)
+        (should (member ":lang/emacs-lisp" (gdev-modules-enable-defaults)))
+        (gdev-modules-load-selection t)
+        (should (equal gdev-modules (gdev-modules--template)))
+        (gdev-state-db-set "moduli" "" ":lang/emacs-lisp" '(attivo +privato))
+        (gdev-modules-load-selection t)
+        (should (equal (gdev-module--configured-declaration :lang 'emacs-lisp)
+                       '(:lang emacs-lisp +privato)))
+        (should (equal gdev-auto-modules--entries '((:lang emacs-lisp)))))
+      (should-not gdev-auto-modules--entries)
+      (should (zerop (hash-table-count gdev-auto-modules--owners)))
+      (should-not (gdev-modules-missing-from-template))
+      (should-not (gdev-module--configured-declaration :lang 'rust)))))
+
 (ert-deftest gdev-test-state-db-enable-defaults-rolls-back-as-a-group ()
   (gdev-test-db--profile
     (let ((gdev-modules '((:config default)))

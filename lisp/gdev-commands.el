@@ -1324,14 +1324,32 @@ file; altrimenti apre la cartella in Dired."
      (roots (gdev--reveal-folder (gdev-workspace-directory)))
      (t (gdev-open-folder (project-root (project-current t)))))))
 
+(defun gdev-git-root ()
+  "Restituisci la radice Git del documento o della vista corrente.
+La scelta esplicita di un progetto prevale sul documento.  Nei repository
+annidati e negli alberi di lavoro conta il marcatore .git più vicino.
+Hit e HitHub mantengono la cartella della vista anche fuori dallo spazio."
+  (let ((directory
+         (cond
+          ((bound-and-true-p project-current-directory-override))
+          ((derived-mode-p 'magit-mode 'gdev-github-view-mode 'gdev-github-topic-mode
+                           'gdev-github-draft-mode 'gdev-github-result-mode)
+           default-directory)
+          ((or buffer-file-name gdev-command-file-function (derived-mode-p 'dired-mode))
+           (gdev-command-directory))
+          ((and (window-parameter (selected-window) 'window-side)
+                (eq (current-buffer) (window-buffer))
+                (gdev-layout-editor))
+           (with-selected-window (gdev-layout-editor) (gdev-git-root)))
+          ((gdev-workspace-directory default-directory) (gdev-default-directory t))
+          (t (gdev-project-root)))))
+    (file-name-as-directory
+     (expand-file-name (or (locate-dominating-file directory ".git") directory)))))
+
 (defun gdev-git-status ()
-  "Apri lo stato Git della cartella di lavoro corrente."
+  "Apri lo stato del repository Git del documento o della vista corrente."
   (interactive)
-  (let ((default-directory
-         (or (gdev-workspace-directory)
-             (when-let* ((editor (gdev-layout-editor)))
-               (buffer-local-value 'default-directory (window-buffer editor)))
-             default-directory)))
+  (let ((default-directory (gdev-git-root)))
     (if (and (gdev-module-p :tools 'git) (commandp 'magit-status))
         (call-interactively #'magit-status)
       (vc-dir default-directory))))

@@ -6,6 +6,7 @@
 ;; prima della pubblicazione dell'ingresso ordinario.
 ;;; Code:
 (require 'gdev-lib)
+(defvar gdev-user-directory)
 (declare-function gdev--environment-directory "../early-init" (name))
 
 (defconst gdev-install-launcher-environment
@@ -22,6 +23,35 @@ Lascia al lanciatore la ricerca di un semplice nome di eseguibile."
             (and (equal name "EMACS") (not (file-name-directory value))))
         value
       (expand-file-name value))))
+
+(defun gdev-install-process-environment ()
+  "Restituisci l'ambiente corrente con i percorsi del profilo assoluti.
+Conserva i percorsi di base. Il processo figlio aggiungerà il nome del
+profilo una sola volta durante la propria inizializzazione."
+  (let ((process-environment (copy-sequence process-environment)))
+    (dolist (name gdev-install-launcher-environment)
+      (when-let* ((value (gdev-install--launcher-value name)))
+        (setenv name value)))
+    process-environment))
+
+(defun gdev-install-check-entry-paths (&optional home-directory)
+  "Evita che il backup in HOME-DIRECTORY sposti GDev o il suo profilo."
+  (let ((home (expand-file-name (or home-directory "~")))
+        (paths (list gdev-config-directory gdev-user-directory gdev-state-directory
+                     gdev-tools-directory (gdev--environment-directory "GDEV_APPLICATIONS_DIR"))))
+    (dolist (name '(".emacs.d" ".emacs" ".emacs.el" ".emacs.elc"))
+      (let ((entry (expand-file-name name home)))
+        (when (file-directory-p entry)
+          (dolist (path paths)
+            ;; Un collegamento viene spostato come tale. Controlla anche i
+            ;; percorsi che lo attraversano per raggiungere risorse esterne.
+            (when (and path
+                       (or (string-prefix-p (file-name-as-directory entry)
+                                            (file-name-as-directory (expand-file-name path))
+                                            (file-name-case-insensitive-p entry))
+                           (and (not (file-symlink-p entry))
+                                (gdev-file-in-directory-p path entry))))
+              (user-error "Installazione interrotta. Sposta %s fuori da %s e riprova" path entry))))))))
 
 (defconst gdev-install-standard-entry-marker "GDev-Emacs default entry 1\n"
   "Marcatore dell'ingresso gestito per l'icona Emacs ordinaria.")
@@ -49,6 +79,7 @@ Prepara prima l'ingresso ~/.emacs.d in una cartella privata. Sposta i file
 privato con manifest di ripristino. Non cancella configurazioni né segue
 i loro collegamenti. Un errore ripristina i percorsi già spostati.
 Restituisce :entry e l'eventuale :backup. Un ingresso identico è riusato."
+  (gdev-install-check-entry-paths home-directory)
   (let* ((directory (file-name-as-directory (expand-file-name (or home-directory "~"))))
          (entry (expand-file-name ".emacs.d" directory))
          (files (gdev-install--standard-entry-files))

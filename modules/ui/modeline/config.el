@@ -188,6 +188,14 @@ Eglot 1.19 e successivi espongono le singole parti della propria voce."
        (propertize (if indent-tabs-mode (format "Tab %d" tab-width) "Spazi")
                    'face 'gdev-modeline-dim 'help-echo "Caratteri usati per il rientro")))))
 
+(defun gdev-modeline--open-git (event)
+  "Apri lo stato Git nella finestra del ramo indicato da EVENT."
+  (interactive "e")
+  (let ((window (posn-window (event-start event))))
+    (when (window-live-p window)
+      (select-window window)
+      (call-interactively #'gdev-git-status))))
+
 (defun gdev-modeline--branch ()
   "Ramo Git del file, senza il nome del sistema di versione."
   (when (and vc-mode buffer-file-name)
@@ -196,7 +204,7 @@ Eglot 1.19 e successivi espongono le singole parti della propria voce."
       (gdev-modeline--clickable
        (propertize (concat (gdev-ui-icon "git" "⎇" nil 'gdev-modeline-dim) " " branch)
                    'face 'gdev-modeline-dim)
-       "Apri il controllo di versione del progetto" #'gdev-git-status))))
+       "Apri lo stato Git di questo file" #'gdev-modeline--open-git))))
 
 (defun gdev-modeline--assurance ()
   "Mostra l'identità della transazione senza leggere l'archivio al ridisegno."

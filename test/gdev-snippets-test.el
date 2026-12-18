@@ -160,4 +160,48 @@
       (should (yas-expand))
       (should (string-search "command = plan" (buffer-string))))))
 
+(ert-deftest gdev-test-snippets-user-directory-is-optional ()
+  "L'assenza della raccolta privata non impedisce di creare il primo frammento."
+  (require 'package)
+  (package-activate-all)
+  (require 'yasnippet)
+  (let* ((gdev-user-directory (file-name-as-directory (make-temp-file "gdev-snippet-" t)))
+         (private (gdev-user-file "snippets/"))
+         (mode-dir (expand-file-name "text-mode/" private))
+         (yas-new-snippet-buffer-name " *gdev primo frammento*")
+         (yas-snippet-dirs nil)
+         (yas--scheduled-jit-loads (make-hash-table))
+         (yas--tables (make-hash-table))
+         (yas--parents (make-hash-table))
+         (yas--menu-table (make-hash-table))
+         messages)
+    (unwind-protect
+        (save-window-excursion
+          (cl-letf (((symbol-function 'message)
+                     (lambda (format &rest args)
+                       (when format (push (apply #'format-message format args) messages)))))
+            (load (gdev-module-file :editor 'snippets ".el") nil t t)
+            (let ((yas-verbosity 2)) (yas-reload-all)))
+          (should-not (seq-some (lambda (text) (string-match-p "yas-snippet-dirs\\|Errore nel caricamento" text))
+                                messages))
+          (should-not (file-exists-p private))
+          (with-temp-buffer
+            (text-mode)
+            (yas-new-snippet t)
+            (should (equal default-directory mode-dir)))
+          (should-not (file-exists-p private))
+          (make-directory mode-dir t)
+          (with-temp-file (expand-file-name "prova-privata" mode-dir)
+            (insert "# name: Privato\n# key: prova-privata\n# --\nTesto privato"))
+          (yas-reload-all)
+          (should (equal (car (yas-snippet-dirs)) private))
+          (with-temp-buffer
+            (text-mode)
+            (yas-minor-mode 1)
+            (insert "prova-privata")
+            (should (yas-expand))
+            (should (equal (buffer-string) "Testo privato"))))
+      (when-let* ((buffer (get-buffer yas-new-snippet-buffer-name))) (kill-buffer buffer))
+      (delete-directory gdev-user-directory t))))
+
 ;;; gdev-snippets-test.el ends here

@@ -313,6 +313,14 @@ Con WANTED valuta solo il comando con quell'identità."
                (point))
           buffer-read-only (buffer-modified-p) (consp buffer-undo-list)
           (bound-and-true-p eglot--managed-mode) gdev-activity-kind
+          (bound-and-true-p flymake-mode)
+          (when (derived-mode-p 'flymake-diagnostics-buffer-mode 'flymake-project-diagnostics-mode)
+            ;; Il filtro può cambiare senza spostare il cursore. I comandi
+            ;; del pannello dipendono anche dal documento attivo.
+            (list (bound-and-true-p gdev-checkers-errors-only)
+                  (when-let* ((editor (gdev-layout-editor)))
+                    (with-current-buffer (window-buffer editor)
+                      (list (current-buffer) default-directory (bound-and-true-p flymake-mode))))))
           (when-let* ((process (get-buffer-process (current-buffer)))) (process-status process))
           (gdev-menu--language-map) gdev-context-items gdev-tool-action-groups gdev-menu-personal-items
           gdev-modules (bound-and-true-p gdev-preferences-keybindings))))

@@ -150,7 +150,10 @@ class CliContracts(unittest.TestCase):
                 "called": called, "signers": signers}
 
     def _upgrade_command(self, fixture, *arguments):
-        operands = " ".join(json.dumps(value) for value in ("upgrade", *arguments))
+        return self._checkout_command(fixture, "upgrade", *arguments)
+
+    def _checkout_command(self, fixture, *arguments):
+        operands = " ".join(json.dumps(value) for value in arguments)
         form = f"""(progn
                     (when (boundp 'kill-emacs-on-sigint) (setq kill-emacs-on-sigint nil))
                     (let ((gdev-config-directory {json.dumps(str(fixture['root']) + '/')})
@@ -184,6 +187,66 @@ class CliContracts(unittest.TestCase):
                 self.assertEqual(["reference", fixture["target"]], checked[-2:])
                 self.assertEqual(str(fixture["signers"]), checked[checked.index("--signers") + 1])
                 self.assertIn("Versione di riferimento verificata", result.stdout)
+
+    def test_upgrade_sync_keeps_relative_profile_paths_after_chdir(self):
+        probe = ("(dolist (path (list gdev-user-directory gdev-state-directory gdev-tools-directory))"
+                 " (princ (directory-file-name path)) (terpri))")
+        script = ('#!/bin/sh\nexec "$EMACS" --batch -Q -l ' + shlex.quote(str(ROOT / "early-init.el"))
+                  + " --eval " + shlex.quote(probe) + " > sync.log\n")
+        for xdg in (False, True):
+            with self.subTest(xdg=xdg):
+                fixture = self._upgrade_fixture(script)
+                env = dict(self.env, GDEV_PROFILE="prova")
+                if xdg:
+                    env.update(GDEV_USER_DIR="", GDEV_STATE_DIR="", GDEV_TOOLS_DIR="",
+                               XDG_CONFIG_HOME="config", XDG_STATE_HOME="dati", XDG_DATA_HOME="app")
+                    paths = ["config/gdev", "dati/gdev-emacs", "app/gdev-emacs"]
+                else:
+                    paths = ["config personale", "stato", "strumenti"]
+                    env.update(GDEV_USER_DIR=paths[0], GDEV_STATE_DIR=paths[1], GDEV_TOOLS_DIR=paths[2])
+                result = subprocess.run(self._upgrade_command(fixture), cwd=self.directory, env=env,
+                                        capture_output=True, text=True, timeout=30)
+                self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+                expected = [self.directory / path / "profiles/prova" for path in paths[:2]]
+                expected.append(self.directory / paths[2])
+                actual = (fixture["root"] / "sync.log").read_text().splitlines()
+                self.assertEqual(expected, [Path(path).resolve() for path in actual])
+
+    def test_rollback_preserves_changed_worktrees_and_reuses_only_clean_sources(self):
+        fixture = self._upgrade_fixture()
+        root = fixture["root"]
+        (root / "init.el").write_text(";; originale\n")
+        self._upgrade_git(root, "add", "init.el")
+        self._upgrade_git(root, "-c", "user.name=Prova", "-c", "user.email=prova@example.org",
+                          "commit", "-qm", "Ingresso Emacs")
+        commit = self._upgrade_git(root, "rev-parse", "HEAD")
+
+        def rollback(suffix):
+            result = subprocess.run(self._checkout_command(fixture, "rollback", "HEAD"),
+                                    cwd=ROOT, env=self.env, capture_output=True, text=True, timeout=30)
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            checkout = self.state / "recupero" / (commit + suffix) / "sorgenti"
+            prefix = f"Revisione {commit[:12]} pronta in "
+            self.assertIn(prefix, result.stdout)
+            path = result.stdout.split(prefix, 1)[1].splitlines()[0]
+            self.assertEqual(checkout, Path(path).expanduser().resolve())
+            self.assertEqual(";; originale\n", (checkout / "init.el").read_text())
+            self.assertFalse(self._upgrade_git(checkout, "status", "--porcelain", "--ignored"))
+            return checkout
+
+        first = rollback("")
+        (first / "init.el").unlink()
+        second = rollback("-1")
+        (second / "version").write_text("personale\n")
+        self._upgrade_git(second, "add", "version")
+        third = rollback("-2")
+        (third / "sync.log").write_text("ignorato\n")
+        fourth = rollback("-3")
+        rollback("-3")
+        self.assertFalse((first / "init.el").exists())
+        self.assertEqual("personale", self._upgrade_git(second, "show", ":version"))
+        self.assertEqual("ignorato\n", (third / "sync.log").read_text())
+        self.assertEqual(commit, self._upgrade_git(fourth, "rev-parse", "HEAD"))
 
     def test_upgrade_missing_reference_or_trust_refuses_before_fetch(self):
         for missing in ("gdev.referenceRef", "gdev.assuranceSigners", "gdev.assuranceRepository", "internal-signers"):

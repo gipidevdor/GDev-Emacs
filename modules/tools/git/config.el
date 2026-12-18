@@ -43,7 +43,9 @@
 (require 'gdev-keys)
 
 (declare-function magit-git-lines "magit-git" (&rest args))
+(declare-function magit-list-untracked-files "magit-git" (&optional files))
 (declare-function magit-refresh-buffer "magit-mode" (&rest args))
+(defvar magit-buffer-diff-files)
 
 (eval-and-compile
   ;; Il quickstart può ancora conoscere una vecchia installazione ELPA.
@@ -96,8 +98,29 @@
 ;;;; Nomi dei comandi
 
 (defconst gdev-git--command-labels
-  '((magit-dispatch . "Comandi di Hit")
+  '((gdev-git-status . "Stato Git")
+    (magit-status . "Apri Hit")
+    (magit-status-here . "Mostra il file in Hit")
+    (magit-dispatch . "Comandi di Hit")
     (magit-file-dispatch . "Comandi di Hit sul file")
+    (magit-log-buffer-file . "Cronologia del file")
+    (magit-blame-addition . "Autori riga per riga")
+    (magit-branch-checkout . "Cambia ramo")
+    (magit-clone . "Clona il repository")
+    (magit-init . "Inizializza il repository")
+    (magit-stage-file . "Prepara il file")
+    (magit-unstage-file . "Rimuovi il file dall’indice")
+    (magit-refresh . "Aggiorna lo stato")
+    (magit-refresh-all . "Aggiorna tutte le viste")
+    (magit-diff . "Differenze")
+    (magit-log . "Cronologia")
+    (magit-commit . "Registra")
+    (magit-commit-create . "Registra le modifiche")
+    (magit-fetch . "Aggiorna i riferimenti remoti")
+    (magit-pull . "Scarica e integra")
+    (magit-push . "Invia")
+    (magit-branch . "Rami")
+    (magit-info . "Guida di Hit")
     (magit-edit-thing . "Modifica l'elemento")
     (magit-browse-thing . "Apri l'elemento nel navigatore")
     (magit-copy-thing . "Copia l'elemento")
@@ -194,7 +217,7 @@ imposta :unavailable, perché --branch produce dati anche senza modifiche."
                               ((> behind 0) 'pull))))
     (delq nil
           (list (list "git-commit" "●" "Registra" #'magit-commit :primary (eq primary 'commit)
-                      :help "Registra le modifiche nell'indice (commit) · c")
+                      :help "Registra le modifiche nell’indice · c")
                 (list "push" "↑" "Invia" #'magit-push :primary (eq primary 'push)
                       :help "Invia le registrazioni al ramo remoto · P")
                 (list "pull" "↓" "Scarica" #'magit-pull :primary (eq primary 'pull)
@@ -236,9 +259,23 @@ Prima della comparsa usa l'editor, dove lo stato si aprirà."
         (setq used (+ used size))))
     (insert "\n")))
 
+(defun gdev-git--move-action (direction)
+  "Percorri le azioni dell’intestazione in DIRECTION, annunciandone l’aiuto."
+  (when-let* ((start (text-property-any (point-min) (point-max) 'gdev-git-header t)))
+    (save-restriction
+      (narrow-to-region start (or (next-single-property-change start 'gdev-git-header) (point-max)))
+      (forward-button direction t t t))))
+
+(defvar-keymap gdev-git--header-map
+  :doc "Raggiungi le azioni anche dal titolo senza richiudere la sezione radice."
+  "TAB" (lambda () (interactive) (gdev-git--move-action 1))
+  "<tab>" (lambda () (interactive) (gdev-git--move-action 1))
+  "<backtab>" (lambda () (interactive) (gdev-git--move-action -1)))
+
 ;; La faccia della categoria avrebbe precedenza su font-lock-face e
 ;; annullerebbe il carattere di sistema alla prima colorazione di Magit.
-(define-button-type 'gdev-git-action :supertype 'gdev-ui-action 'face nil)
+(define-button-type 'gdev-git-action :supertype 'gdev-ui-action 'face nil
+  'keymap (make-composed-keymap gdev-git--header-map gdev-ui-action-map))
 
 (defun gdev-git--style-header (start end)
   "Conserva i caratteri dei controlli tra START ed END dopo il ridisegno."
@@ -249,6 +286,12 @@ Prima della comparsa usa l'editor, dove lo stato si aprirà."
       (setq next (next-single-property-change pos 'face nil end))
       (when-let* ((face (get-text-property pos 'face)))
         (put-text-property pos next 'font-lock-face (list face 'variable-pitch)))
+      (setq pos next)))
+  (let ((pos start) next)
+    (while (< pos end)
+      (setq next (next-single-property-change pos 'button nil end))
+      (unless (get-text-property pos 'button)
+        (put-text-property pos next 'keymap gdev-git--header-map))
       (setq pos next)))
   (save-excursion
     (goto-char start)
@@ -290,34 +333,68 @@ Prima della comparsa usa l'editor, dove lo stato si aprirà."
     (insert "\n")
     (gdev-git--style-header start (point))))
 
+(defvar gdev-git--untracked nil
+  "Durante un aggiornamento di Hit, buffer e prima lettura dei file non tracciati.")
+
+(defun gdev-git--list-untracked (list-files &optional filter)
+  "Condividi tra intestazione e sezione il risultato di LIST-FILES per FILTER."
+  (cond ((not (eq (car gdev-git--untracked) (current-buffer))) (funcall list-files filter))
+        ((null (cdr gdev-git--untracked))
+         (let ((files (funcall list-files filter)))
+           (setcdr gdev-git--untracked (cons filter files))
+           files))
+        ((equal (cadr gdev-git--untracked) filter) (cddr gdev-git--untracked))
+        (t (funcall list-files filter))))
+
 (defun gdev-git--insert-header ()
   "Mostra in cima allo stato di Hit archivio, ramo, modifiche e azioni."
-  (let ((summary (gdev-git--summary (magit-git-lines "status" "--porcelain=v2" "--branch")))
-        (width (gdev-git--header-width))
-        (start (point)))
+  ;; Hit privilegia le impostazioni del buffer e del repository rispetto
+  ;; alla configurazione globale di Git. Evita una seconda scansione.
+  (let* ((shared (eq (car gdev-git--untracked) (current-buffer)))
+         (filter (and shared magit-buffer-diff-files (cons "--" magit-buffer-diff-files)))
+         (summary (gdev-git--summary
+                   (magit-git-lines "status" "--porcelain=v2" "--branch"
+                                    (and shared "--untracked-files=no") filter)))
+         (width (gdev-git--header-width))
+         (start (point)))
+    (when shared
+      (setf (plist-get summary :untracked) (length (magit-list-untracked-files filter))))
     (gdev-git--insert-header-text summary width)
     (put-text-property start (point) 'gdev-git-header t)
     (setq gdev-git--header (cons summary width))))
 
-(defun gdev-git--keep-actions (render)
-  "Ridisegna con RENDER e ritrova il comando selezionato in ciascuna finestra."
+(defun gdev-git--keep-actions (render &rest args)
+  "Ridisegna con RENDER e ARGS e ritrova il comando in ciascuna finestra."
   (let (targets)
-    (dolist (window (get-buffer-window-list nil 'nomini t))
-      (let ((pos (window-point window)))
+    (dolist (window (or (get-buffer-window-list nil 'nomini t) '(nil)))
+      (let ((pos (if window (window-point window) (point))))
         (when-let* ((pos)
                     ((<= (point-min) pos (point-max)))
                     ((get-text-property pos 'gdev-git-header))
-                    (command (get-text-property pos 'gdev-ui-command)))
-          (push (cons window command) targets))))
-    (funcall render)
-    (when-let* ((targets)
-                (start (text-property-any (point-min) (point-max) 'gdev-git-header t))
-                (end (or (next-single-property-change start 'gdev-git-header) (point-max))))
-      (pcase-dolist (`(,window . ,command) targets)
-        (when-let* (((window-live-p window))
-                    ((eq (window-buffer window) (current-buffer)))
-                    (pos (text-property-any start end 'gdev-ui-command command)))
-          (set-window-point window pos))))))
+                    (command (get-text-property pos 'gdev-ui-command))
+                    (button (button-at pos)))
+          (push (list window command (- pos (button-start button))) targets))))
+    (prog1 (apply render args)
+      (when-let* ((targets)
+                  (start (text-property-any (point-min) (point-max) 'gdev-git-header t))
+                  (end (or (next-single-property-change start 'gdev-git-header) (point-max))))
+        (pcase-dolist (`(,window ,command ,offset) targets)
+          (when-let* ((start (text-property-any start end 'gdev-ui-command command))
+                      (button (button-at start))
+                      (pos (min (+ start offset) (1- (button-end button)))))
+            (cond ((null window) (goto-char pos))
+                  ((and (window-live-p window) (eq (window-buffer window) (current-buffer)))
+                   (set-window-point window pos)))))))))
+
+(defun gdev-git--refresh-status (refresh &rest args)
+  "Conserva la selezione di Hit durante REFRESH con ARGS."
+  (if (not (derived-mode-p 'magit-status-mode))
+      (apply refresh args)
+    (let ((gdev-git--untracked (list (current-buffer))))
+      ;; Se il chiamante chiede un file specifico, rispetta la sua selezione.
+      (if (or (car args) (plist-get (cdr args) :select-section))
+          (apply refresh args)
+        (apply #'gdev-git--keep-actions refresh args)))))
 
 (defun gdev-git--rewrap-header (window)
   "Ridispone l'intestazione di Hit quando cambia la larghezza di WINDOW.
@@ -439,6 +516,8 @@ tra parole conservano i colori e il carattere della modalità."
   ;; Repository remoti via TRAMP: un pty tiene in vita le domande di git.
   (magit-tramp-pipe-stty-settings 'pty)
   :config
+  (advice-add 'magit-refresh-buffer :around #'gdev-git--refresh-status)
+  (advice-add 'magit-list-untracked-files :around #'gdev-git--list-untracked)
   (add-hook 'magit-status-sections-hook #'gdev-git--insert-header -25)
   (add-hook 'magit-mode-hook #'gdev-git--style-headings)
   (setq git-commit-summary-max-length 72

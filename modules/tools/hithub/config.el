@@ -48,6 +48,7 @@
 ;;; Code:
 
 (require 'gdev-lib)
+(require 'gdev-commands)
 (require 'gdev-keys)
 (require 'gdev-handlers)
 (require 'gdev-layout)
@@ -191,7 +192,7 @@ CALLBACK riceve il risultato oppure il messaggio di errore."
 (defun gdev-github--run (name interactive &rest arguments)
   "Esegue gh con ARGUMENTS in un'area di testo di compilazione *NAME*.
 Con INTERACTIVE non nil l'area di testo accetta risposte alle domande di gh."
-  (gdev-compile (apply #'gdev-command-line "gh" arguments) name nil interactive))
+  (gdev-compile (apply #'gdev-command-line "gh" arguments) name default-directory interactive))
 
 (defvar gdev-github-after-change-functions nil
   "Funzioni chiamate con la radice dell'archivio dopo una modifica riuscita.
@@ -238,7 +239,10 @@ Le viste di HitHub le usano per aggiornare i dati mostrati.")
 (define-derived-mode gdev-github-draft-mode text-mode "Bozza HitHub"
   "Scrivi un testo Markdown da inviare a GitHub."
   (gdev-ui-view-setup 'native)
-  (setq-local header-line-format "  C-c C-c  Invia     C-c C-k  Annulla"))
+  (setq-local header-line-format
+              (list "  " (propertize (file-name-nondirectory (directory-file-name default-directory))
+                                      'help-echo default-directory 'face 'gdev-ui-view-heading)
+                    "     C-c C-c  Invia     C-c C-k  Annulla")))
 
 (defun gdev-github--compose (root label arguments &optional initial required)
   "Scrive in ROOT il testo per ARGUMENTS, con titolo LABEL.
@@ -247,9 +251,9 @@ INITIAL contiene il testo iniziale. REQUIRED richiede testo prima dell'invio."
         (environment process-environment)
         (path exec-path))
     (with-current-buffer buffer
+      (setq default-directory root)
       (gdev-github-draft-mode)
-      (setq-local default-directory root
-                  process-environment environment
+      (setq-local process-environment environment
                   exec-path path
                   gdev-github--draft (list label arguments required))
       (when initial (insert initial))
@@ -299,7 +303,7 @@ INITIAL contiene il testo iniziale. REQUIRED richiede testo prima dell'invio."
 (defun gdev-github-browse ()
   "Apre nel navigatore l'archivio Git, o il file alla riga corrente."
   (interactive)
-  (let ((root (gdev-project-root)))
+  (let ((root (gdev-git-root)))
     (apply #'gdev-github--request root #'gdev-github--report-error "browse"
            (when buffer-file-name
              (list (format "%s:%d" (file-relative-name buffer-file-name root) (line-number-at-pos)))))))
@@ -308,7 +312,7 @@ INITIAL contiene il testo iniziale. REQUIRED richiede testo prima dell'invio."
   "Clona REPOSITORY (proprietario/nome) in DIRECTORY.
 Il repository si sceglie fra i propri, o si scrive per intero."
   (interactive
-   (let* ((repository (gdev-github--choose (gdev-project-root) "Repository da clonare: " nil
+   (let* ((repository (gdev-github--choose (gdev-git-root) "Repository da clonare: " nil
                                           "repo" "list" "--limit" "300"
                                           "--json" "nameWithOwner" "--jq" ".[].nameWithOwner"))
           (name (file-name-nondirectory repository)))
@@ -323,7 +327,7 @@ Il repository si sceglie fra i propri, o si scrive per intero."
   "Crea su GitHub l'archivio Git del progetto e vi invia le modifiche.
 VISIBILITY è \"privato\" o \"pubblico\"; prima di procedere chiede conferma."
   (interactive (list (completing-read "Visibilità: " '("privato" "pubblico") nil t)))
-  (let* ((root (gdev-project-root))
+  (let* ((root (gdev-git-root))
          (name (file-name-nondirectory (directory-file-name root))))
     (when (yes-or-no-p (format "Creare su GitHub il repository %s (%s) e inviarvi le modifiche (commit)? "
                                name visibility))
@@ -337,7 +341,7 @@ VISIBILITY è \"privato\" o \"pubblico\"; prima di procedere chiede conferma."
 (defun gdev-github-pull-request-create ()
   "Scrive una richiesta per il ramo corrente. Con C-u la crea come bozza."
   (interactive)
-  (let* ((root (gdev-project-root))
+  (let* ((root (gdev-git-root))
          (title (gdev-github--required-text "Titolo della richiesta: "))
          (base (string-trim (read-string "Ramo di destinazione (vuoto per quello predefinito): "))))
     (gdev-github--compose
@@ -497,7 +501,8 @@ VISIBILITY è \"privato\" o \"pubblico\"; prima di procedere chiede conferma."
                                                  (?s "compatta" "unisci tutte le registrazioni in una")
                                                  (?r "riallinea" "riapplica le registrazioni al ramo di destinazione"))))
                '((?u . "--merge") (?s . "--squash") (?r . "--rebase")))))
-    (when (yes-or-no-p (format "Unire la richiesta #%s su GitHub? " number))
+    (when (yes-or-no-p (format "Unire su GitHub la richiesta #%s di %s? "
+                               number (abbreviate-file-name root)))
       (gdev-github--submit root label (list "pr" "merge" number flag)))))
 
 (defconst gdev-github--pull-request-actions
@@ -523,7 +528,7 @@ VISIBILITY è \"privato\" o \"pubblico\"; prima di procedere chiede conferma."
 (defun gdev-github-pull-requests ()
   "Esplora le richieste. Con C-u include le chiuse, con C-u C-u cerca."
   (interactive)
-  (let* ((root (gdev-project-root))
+  (let* ((root (gdev-git-root))
          (default-directory root)
          (number (gdev-github--topic-number root "pr" "Richiesta: ")))
     (gdev-github--pull-request-act
@@ -546,7 +551,7 @@ Agisce sulla richiesta NUMBER dell'archivio in ROOT."
       (?u (gdev-github--merge root number label))
       (?p (gdev-github--submit root label (list "pr" "ready" number)))
       (?t (gdev-github--submit root label (list "pr" "ready" number "--undo")))
-      (?x (when (yes-or-no-p (format "Chiudere la richiesta #%s? " number))
+      (?x (when (yes-or-no-p (format "Chiudere la richiesta #%s di %s? " number (abbreviate-file-name root)))
             (gdev-github--submit root label (list "pr" "close" number))))
       (?a (gdev-github--submit root label (list "pr" "reopen" number)))
       (?b (gdev-github--request root #'gdev-github--report-error "pr" "view" number "--web")))))
@@ -555,7 +560,7 @@ Agisce sulla richiesta NUMBER dell'archivio in ROOT."
   "Scrive in Emacs una segnalazione per il repository corrente."
   (interactive)
   (gdev-github--compose
-   (gdev-project-root) "Nuova segnalazione"
+   (gdev-git-root) "Nuova segnalazione"
    (list "issue" "create" "--title" (gdev-github--required-text "Titolo della segnalazione: ") "--body-file" "-")))
 
 (defconst gdev-github--issue-actions
@@ -571,7 +576,7 @@ Agisce sulla richiesta NUMBER dell'archivio in ROOT."
 (defun gdev-github-issues ()
   "Esplora le segnalazioni. Con C-u include le chiuse, con C-u C-u cerca."
   (interactive)
-  (let* ((root (gdev-project-root))
+  (let* ((root (gdev-git-root))
          (number (gdev-github--topic-number root "issue" "Segnalazione: ")))
     (gdev-github--issue-act
      root number (gdev-github--choose-action (format "Segnalazione #%s" number)
@@ -598,9 +603,10 @@ Agisce sulla segnalazione NUMBER dell'archivio in ROOT."
   "Mostra i controlli della richiesta del ramo corrente.
 Con WATCH (prefisso C-u) li segue fino alla fine."
   (interactive "P")
-  (if watch
-      (gdev-github--run "HitHub · Controlli della richiesta" nil "pr" "checks" "--watch")
-    (gdev-github--checks (gdev-project-root) nil)))
+  (let ((default-directory (gdev-git-root)))
+    (if watch
+        (gdev-github--run "HitHub · Controlli della richiesta" nil "pr" "checks" "--watch")
+      (gdev-github--checks default-directory nil))))
 
 (defun gdev-github--checks (root number)
   "Mostra in ROOT i controlli della richiesta NUMBER o del ramo attivo."
@@ -628,7 +634,7 @@ Con WATCH (prefisso C-u) li segue fino alla fine."
 (defun gdev-github-runs ()
   "Sceglie un'esecuzione e accede a stato, registri e prodotti."
   (interactive)
-  (let* ((root (gdev-project-root))
+  (let* ((root (gdev-git-root))
          (default-directory root)
          (id (gdev-github--number
               (gdev-github--choose
@@ -662,8 +668,8 @@ Agisce sull'esecuzione ID dell'archivio in ROOT."
                               (list "run" "download" id "--dir"
                                     (gdev-github--download-directory root "Scarica i prodotti in: "))))
       ((or ?r ?e ?a)
-       (when (yes-or-no-p (format "%s l'esecuzione #%s su GitHub? "
-                                 (if (eq action ?a) "Annullare" "Rieseguire") id))
+       (when (yes-or-no-p (format "%s l'esecuzione #%s di %s su GitHub? "
+                                 (if (eq action ?a) "Annullare" "Rieseguire") id (abbreviate-file-name root)))
          (gdev-github--submit root label
                              (append (list "run" (if (eq action ?a) "cancel" "rerun") id)
                                      (when (eq action ?e) '("--failed"))))))
@@ -679,7 +685,7 @@ Agisce sull'esecuzione ID dell'archivio in ROOT."
 (defun gdev-github-workflow-run ()
   "Avvia un flusso manuale sul ramo o sul tag scelto."
   (interactive)
-  (let* ((root (gdev-project-root))
+  (let* ((root (gdev-git-root))
          (id (gdev-github--number
               (gdev-github--choose root "Flusso automatico: " t "workflow" "list"
                                    "--json" "id,name,path" "--jq"
@@ -689,7 +695,8 @@ Agisce sull'esecuzione ID dell'archivio in ROOT."
     (unless (or (string-empty-p input)
                 (condition-case nil (hash-table-p (json-parse-string input)) (json-parse-error nil)))
       (user-error "I parametri devono formare un oggetto JSON"))
-    (when (yes-or-no-p (format "Avviare il flusso #%s su GitHub? " id))
+    (when (yes-or-no-p (format "Avviare il flusso #%s di %s su GitHub? "
+                               id (abbreviate-file-name root)))
       (gdev-github--submit root "Avvio del flusso"
                            (append (list "workflow" "run" id)
                                    (unless (string-empty-p ref) (list "--ref" ref))
@@ -699,7 +706,7 @@ Agisce sull'esecuzione ID dell'archivio in ROOT."
 (defun gdev-github-run-watch ()
   "Segue fino alla fine l'ultima esecuzione di un flusso automatico."
   (interactive)
-  (let ((root (gdev-project-root))
+  (let ((root (gdev-git-root))
         (environment process-environment)
         (path exec-path))
     (gdev-github--request
@@ -722,7 +729,7 @@ Agisce sull'esecuzione ID dell'archivio in ROOT."
 (defun gdev-github-release-create ()
   "Scrive una bozza di versione da un tag del repository."
   (interactive)
-  (let* ((root (gdev-project-root))
+  (let* ((root (gdev-git-root))
          (tag (gdev-github--required-text "Etichetta (tag) della versione: "))
          (title (gdev-github--required-text "Titolo della versione: " tag))
          (target (string-trim (read-string "Ramo o registrazione per un nuovo tag (facoltativo): "))))
@@ -741,7 +748,7 @@ Agisce sull'esecuzione ID dell'archivio in ROOT."
 (defun gdev-github-releases ()
   "Consulta le versioni e gestisce le bozze e gli allegati."
   (interactive)
-  (let* ((root (gdev-project-root))
+  (let* ((root (gdev-git-root))
          (choice (gdev-github--choose
                   root "Versione: " t "release" "list" "--limit" "50" "--json" "tagName,name,isDraft,isPrerelease"
                   "--jq" ".[] | \"\\(.tagName)\\t\\(.name)  ·  \\(if .isDraft then \"Bozza\" elif .isPrerelease then \"Anteprima\" else \"Pubblicata\" end)\""))
@@ -765,9 +772,10 @@ Agisce sulla versione TAG dell'archivio in ROOT."
             (unless (and (file-regular-p file)
                          (equal (file-remote-p file) (file-remote-p root)))
               (user-error "Scegli un file dove si trova il repository"))
-            (when (yes-or-no-p (format "Caricare %s nella versione %s? " (file-name-nondirectory file) tag))
+            (when (yes-or-no-p (format "Caricare %s nella versione %s di %s? "
+                                       (file-name-nondirectory file) tag (abbreviate-file-name root)))
               (gdev-github--submit root label (list "release" "upload" tag (file-local-name file))))))
-      (?p (when (yes-or-no-p (format "Pubblicare la bozza della versione %s? " tag))
+      (?p (when (yes-or-no-p (format "Pubblicare la versione %s di %s? " tag (abbreviate-file-name root)))
             (gdev-github--submit root label (list "release" "edit" tag "--draft=false"))))
       (?b (gdev-github--request root #'gdev-github--report-error "release" "view" tag "--web")))))
 
@@ -777,7 +785,7 @@ Agisce sulla versione TAG dell'archivio in ROOT."
   "Copia il collegamento permanente al file e alla riga corrente."
   (interactive)
   (unless buffer-file-name (user-error "Apri un file dell'archivio Git"))
-  (let ((root (gdev-project-root)))
+  (let ((root (gdev-git-root)))
     (gdev-github--request
      root (lambda (output failure)
             (if failure
@@ -792,14 +800,15 @@ Agisce sulla versione TAG dell'archivio in ROOT."
 (defun gdev-github-repository-fork ()
   "Crea su GitHub un fork dell'archivio corrente."
   (interactive)
-  (when (yes-or-no-p "Creare un fork dell'archivio corrente su GitHub? ")
-    (gdev-github--submit (gdev-project-root) "Creazione del fork"
-                         '("repo" "fork" "--clone=false" "--remote=false"))))
+  (let ((root (gdev-git-root)))
+    (when (yes-or-no-p (format "Creare su GitHub un fork di %s? " (abbreviate-file-name root)))
+      (gdev-github--submit root "Creazione del fork"
+                           '("repo" "fork" "--clone=false" "--remote=false")))))
 
 (defun gdev-github-repository-default ()
   "Sceglie da quale archivio remoto leggere richieste, versioni e Actions."
   (interactive)
-  (let ((root (gdev-project-root)))
+  (let ((root (gdev-git-root)))
     (gdev-github--submit root "Archivio GitHub predefinito"
                          (list "repo" "set-default"
                                (gdev-github--required-text "Archivio remoto (ad es. origin): " "origin")))))
@@ -807,7 +816,7 @@ Agisce sulla versione TAG dell'archivio in ROOT."
 (defun gdev-github-repository-sync ()
   "Aggiorna su GitHub il fork scelto dal suo progetto di origine."
   (interactive)
-  (let ((root (gdev-project-root))
+  (let ((root (gdev-git-root))
         (fork (gdev-github--required-text "Fork da sincronizzare (proprietario/archivio): "))
         (branch (string-trim (read-string "Ramo da sincronizzare (vuoto per quello predefinito): "))))
     (when (yes-or-no-p (format "Sincronizzare %s su GitHub? " fork))
@@ -818,7 +827,7 @@ Agisce sulla versione TAG dell'archivio in ROOT."
 (defun gdev-github-repository-projects ()
   "Apre i progetti collegati al repository su GitHub."
   (interactive)
-  (gdev-github--request (gdev-project-root) #'gdev-github--report-error "browse" "--projects"))
+  (gdev-github--request (gdev-git-root) #'gdev-github--report-error "browse" "--projects"))
 
 (defun gdev-github--browse-result (output failure)
   "Apre nel navigatore l'indirizzo in OUTPUT o mostra FAILURE."
@@ -831,7 +840,7 @@ Agisce sulla versione TAG dell'archivio in ROOT."
 (defun gdev-github-repository-discussions ()
   "Apre le discussioni del repository su GitHub."
   (interactive)
-  (gdev-github--request (gdev-project-root) #'gdev-github--browse-result
+  (gdev-github--request (gdev-git-root) #'gdev-github--browse-result
                         "repo" "view" "--json" "url" "--jq" ".url + \"/discussions\""))
 
 (defun gdev-github-local-directory ()
@@ -953,10 +962,11 @@ Vale solo per l'archivio Git corrente (git config locale)."
      (list (nth (cl-position (completing-read "Identità per questo repository: " labels nil t)
                              labels :test #'equal)
                 identities))))
-  (let ((default-directory (gdev-project-root)))
-    (process-file "git" nil nil nil "config" "user.name" (car identity))
-    (process-file "git" nil nil nil "config" "user.email" (cdr identity))
-    (message "git ▸ %s <%s> per %s" (car identity) (cdr identity) (gdev-project-name))))
+  (let ((default-directory (gdev-git-root)))
+    (unless (and (eql 0 (process-file "git" nil nil nil "config" "--local" "user.name" (car identity)))
+                 (eql 0 (process-file "git" nil nil nil "config" "--local" "user.email" (cdr identity))))
+      (user-error "Verifica l’identità Git in %s" (abbreviate-file-name default-directory)))
+    (message "Git · %s <%s> per %s" (car identity) (cdr identity) (abbreviate-file-name default-directory))))
 
 ;;;; Panoramica e conversazioni
 

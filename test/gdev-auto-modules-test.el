@@ -313,11 +313,37 @@
 
 (ert-deftest gdev-test-auto-modules-compilation-includes-unconfigured-providers-once ()
   (require 'gdev-cli)
-  (let ((gdev-modules '((:lang python))))
+  (gdev-auto-test--state
+    (setq gdev-modules '((:lang python)))
     (let ((files (gdev-cli--compile-files)))
       (dolist (provider gdev-auto-modules-catalogue)
         (should (= 1 (cl-count (gdev-module-file :lang (car provider) ".el") files :test #'equal))))
+      (should-not gdev-auto-modules--entries)
+      (let ((gdev-failed-modules '((:lang python (error "Prova di errore")))))
+        (should (equal files (gdev-cli--compile-files))))
+      (gdev-with-auto-module (:lang 'emacs-lisp)
+        (should (gdev-module-p :lang 'emacs-lisp))
+        (should (equal files (gdev-cli--compile-files)))
+        (should (equal gdev-auto-modules--entries '((:lang emacs-lisp)))))
       (should-not gdev-auto-modules--entries))))
+
+(ert-deftest gdev-test-auto-modules-special-names-precede-only-generic-extensions ()
+  "Anche senza regole native specifiche, conserva gli altri .txt e .mod."
+  (gdev-auto-test--state
+    ;; Mantieni le vere regole generiche di Emacs 30 anche nella CI su 31.
+    (setq auto-mode-alist
+          (seq-filter (lambda (item) (memq (cdr item) '(text-mode m2-mode)))
+                      auto-mode-alist))
+    (push '("/privato/CMakeLists\\.txt\\'" . text-mode) auto-mode-alist)
+    (push '("/privato/go\\.mod\\'" . m2-mode) auto-mode-alist)
+    (gdev-auto-modules-initialize)
+    (pcase-dolist (`(,name ,mode) '(("CMakeLists.txt" cmake-ts-mode)
+                                   ("go.mod" go-mod-ts-mode)
+                                   ("note.txt" text-mode) ("altro.mod" m2-mode)
+                                   ("privato/CMakeLists.txt" text-mode)
+                                   ("privato/go.mod" m2-mode)))
+      (should (eq mode (assoc-default (concat "/esempio/" name)
+                                      auto-mode-alist #'string-match-p))))))
 
 (ert-deftest gdev-test-auto-modules-shared-hooks-last-owner-and-permanent-adoption ()
   (let ((gdev-auto-test-hook nil)

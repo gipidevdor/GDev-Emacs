@@ -190,6 +190,7 @@
   ;; GT-0014, 2026-12-15. Correzioni a monte in docs/dipendenze.md
   ;; fb3133130ba4, ed6b2a06007f, ca2197578c5d, b617f33879e5, 77b703fc14c7, 7e737679ace1, 6183dc010f4e, 40ac5e5c459f.
   (x509-mode "20261112.729" "MIT" "https://github.com/jobbflykt/x509-mode" "22d01c15a4bebb1df8b41bd74b3d2566399aa5ae")
+  ;; YAML GDev (yaml.el), 2026-12-16. Caricamento dai sorgenti con Emacs 30.1.
   (yaml "1.2.4" "GPL-3.0-or-later" "https://github.com/zkry/yaml.el" "5546f36bde24a9a8c1934e0f6ce205cd41d72537")
   ;; yasnippet GDev (originale yasnippet), caricamento in italiano, 2026-12-15.
   (yasnippet "0.14.3" "GPL-3.0-or-later" "https://github.com/joaotavora/yasnippet" "dd570a6b22364212fff9769cbf4376bdbd7a63c5")

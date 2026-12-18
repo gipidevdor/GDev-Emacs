@@ -118,8 +118,12 @@ sull'unica finestra. **Esci senza salvare** (`C-c q Q`) chiede una conferma:
 le modifiche non salvate e le bozze andrebbero perse.
 Quando avvii l’editor senza documenti, GDev riprende l’ultima sessione.
 `⌘S` scrive le modifiche nel file originale.
-Se nel frattempo quel file è cambiato sul disco, trovi il testo in una scheda
-**Bozza recuperata**. Disattiva l’opzione per tornare alla richiesta di salvataggio.
+Se il contenuto su disco è cambiato, anche a parità di data e dimensione,
+GDev apre una **Bozza recuperata** separata. Lo stesso vale se manca una
+base affidabile per il confronto. Confronta le due versioni prima di scegliere
+quale salvare. Se disattivi **Conserva le bozze**, GDev torna a chiederti
+di salvare. Quando la riattivi, la prossima copia periodica comprende anche
+le modifiche già presenti.
 Le viste, come Preferenze ed Esplora file, si riaprono dal loro stato e non
 diventano bozze.
 
@@ -199,7 +203,11 @@ Scegli un profilo da **Progetto › Scegli profilo di avvio…** o da **Debug
 dello spazio** (`C-c d W`). La scelta vale per la cartella del documento
 attivo nello spazio corrente, anche a riquadro chiuso. Per le cartelle
 locali si conserva insieme alla sessione. **Automatico** ripristina i
-comandi del linguaggio o del sistema di compilazione.
+comandi del linguaggio o del sistema di compilazione anche quando il progetto
+dichiara un profilo predefinito. Per riusare quel profilo, sceglilo per nome.
+In un sottoprogetto, **Compila** e `F7` sullo stesso documento usano la
+stessa cartella. Il pannello verifica cartella di lavoro e strumenti
+nell'ambiente del profilo scelto.
 
 `C-F5` esegue, `F7` compila, `S-F7` configura, `F6` esegue i test e
 `F5` riprende la sessione in pausa dello spazio o avvia il debug del gruppo
@@ -1069,6 +1077,10 @@ Anche senza grammatica, i documenti Go conservano i comandi del progetto,
 il rientro dei blocchi, i commenti e il colore delle parole chiave.
 Il completamento locale propone parole chiave anche in `go.mod`, Zig,
 TypeScript, TSX, Terraform e HCL quando il server non dà suggerimenti.
+Prova a scrivere `asyn` in Swift, `awai` in C#, `reco` in Java o `@prop`
+in Objective-C. In SQL puoi iniziare con `sel`, `Sel` o `SEL`. Nei documenti
+HTML e Vue le proposte seguono il linguaggio del punto di scrittura,
+compresi JavaScript in `<script>` e CSS in `<style>`.
 Se il server segnala un errore o non risponde entro 1,5 secondi, la ricerca
 automatica passa alle proposte locali. Un tasto premuto durante la ricerca
 resta al documento. Il completamento manuale conserva l’attesa del server.
@@ -1357,8 +1369,11 @@ Le esclusioni si applicano anche attraverso collegamenti simbolici.
 **Hit › Guida di Hit** apre il manuale in italiano. Lo trovi anche nel menu
 contestuale delle viste di Hit, nella sua tavolozza e nell'indice di Info.
 
-`C-c g g` apre **Hit › Apri Hit**, disponibile anche dal cruscotto, da Esplora file e dal ramo
-nella barra di stato. In testa alla vista trovi il nome dell'archivio, il ramo con il suo ramo
+`C-c g g` e `C-x g` aprono **Hit › Apri Hit**, disponibile anche dal cruscotto,
+da Esplora file e dal ramo nella barra di stato. Se un archivio Git ne contiene
+un altro, dal documento apri l'archivio che contiene direttamente il file.
+Con `g` aggiorni la vista e mantieni il pulsante selezionato se è ancora disponibile.
+In testa alla vista trovi il nome dell'archivio, il ramo con il suo ramo
 remoto e lo stato in parole: conflitti, modifiche nell'indice, da preparare, file non tracciati,
 registrazioni da inviare o da scaricare. Sotto ci sono **Registra**, **Invia**, **Scarica**,
 **Differenze**, **Cronologia**, **Rami** e **HitHub**. Il pulsante evidenziato è il passo

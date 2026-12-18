@@ -22,6 +22,7 @@
 (require 'compile)
 
 (declare-function gdev-git-status "gdev-commands")
+(declare-function gdev-git-root "gdev-commands" ())
 (declare-function gdev-open-file "gdev-commands")
 (declare-function gdev-call-with-editor "gdev-commands" (function))
 (declare-function gdev-workspace-directory "gdev-workspace-roots")
@@ -291,7 +292,9 @@ Con nil usa le impostazioni del progetto e quelle predefinite dello strumento."
       (insert (propertize gdev-project-view--status 'face 'gdev-ui-secondary) "\n\n"))
     (pcase gdev-activity-kind
       ('git
-       (gdev-project-view--button "Apri Hit" (lambda (_) (gdev-project-view--run-command #'gdev-git-status))
+       (gdev-project-view--button "Apri Hit" (lambda (_)
+                                                (let ((project-current-directory-override root))
+                                                  (gdev-project-view--run-command #'gdev-git-status)))
                                   'git-open t)
        (gdev-project-view--button "Aggiorna modifiche" (lambda (_) (gdev-project-view-refresh)) 'git-refresh)
        (insert "\n")
@@ -302,7 +305,8 @@ Con nil usa le impostazioni del progetto e quelle predefinite dello strumento."
             (lambda (_)
               (let ((path (gdev-project-view--git-path file root)))
                 (if (file-exists-p path) (gdev-open-file path)
-                  (gdev-project-view--run-command #'gdev-git-status)))) file))))
+                  (let ((project-current-directory-override root))
+                    (gdev-project-view--run-command #'gdev-git-status))))) file))))
       ('run (gdev-debug-workbench-render root (car (gdev-launch-selected root))))
       ('test
        (gdev-project-view--test-controls root)
@@ -335,13 +339,14 @@ Con nil usa le impostazioni del progetto e quelle predefinite dello strumento."
          (workspace (and (fboundp 'gdev-workspace-directory) (gdev-workspace-directory directory))))
     (with-current-buffer buffer
       (let* ((test (eq gdev-activity-kind 'test))
+             (git (eq gdev-activity-kind 'git))
              (mode (when test (buffer-local-value 'major-mode editor)))
              (language (when test (gdev-test-catalog-language mode)))
              (profiles (and run gdev-launch-profiles))
              (observed (and run (with-current-buffer editor
                                   (cadr (gdev-project-operation-observation directory workspace)))))
              (context (list workspace directory profiles language observed
-                            (and run (buffer-file-name editor)))))
+                            (and (or run git) (buffer-file-name editor)))))
         (unless (equal context gdev-project-view--context)
           (let* ((profiles-changed (not (equal profiles (nth 2 gdev-project-view--context))))
                  (base (if run
@@ -349,7 +354,10 @@ Con nil usa le impostazioni del progetto e quelle predefinite dello strumento."
                                observed (and workspace (string-prefix-p workspace directory) workspace)
                                directory)
                          (or workspace (gdev-project-root directory))))
-                 (root (if test (gdev-project-view--test-root language base directory) base))
+                 (root (cond (test (gdev-project-view--test-root language base directory))
+                             ((and git (not (file-remote-p directory)))
+                              (with-current-buffer editor (gdev-git-root)))
+                             (t base)))
                  (new-root (not (equal root gdev-project-view--root)))
                  (family (when (and test (not (file-remote-p root)))
                            (or language
@@ -559,6 +567,8 @@ ACCEPTED-STATUSES contiene i codici di uscita ammessi."
   "Aggiorna le modifiche Git o individua i test della vista corrente."
   (interactive)
   (unless (memq gdev-activity-kind '(git test)) (user-error "Apri prima Git o Test"))
+  ;; Un repository può essere stato inizializzato nella stessa cartella.
+  (when (eq gdev-activity-kind 'git) (setq gdev-project-view--context nil))
   (gdev-project-view-sync (current-buffer))
   (let ((root gdev-project-view--root))
     (when (file-remote-p root) (user-error "Aggiornamento laterale disponibile per progetti locali"))

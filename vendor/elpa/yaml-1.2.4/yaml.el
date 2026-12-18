@@ -1094,6 +1094,20 @@ changes in the future."
                        :object-key-type 'string
                        :string-values t)))
 
+;; GDev, 2026-12-16.  On Emacs 30.1, expanding the 211 literal pcase
+;; patterns below exceeds the default Lisp evaluation depth.  Keep the
+;; generated grammar intact and dispatch its symbols with a flat cl-case.
+(defmacro yaml--grammar-case (state &rest rules)
+  "Dispatch STATE on the quoted grammar symbols in RULES."
+  (declare (indent 1))
+  `(cl-case ,state
+     ,@(mapcar (lambda (rule)
+                 (pcase (car rule)
+                   (`(quote ,symbol) (cons (list symbol) (cdr rule)))
+                   ('_ (cons t (cdr rule)))
+                   (pattern (error "Invalid YAML rule: %S" pattern))))
+               rules)))
+
 (defun yaml--parse-from-grammar (state &rest args)
   "Parse YAML grammar for given STATE and ARGS.
 
@@ -1113,7 +1127,7 @@ Rules for this function are defined by the yaml-spec JSON file."
          (_ (yaml--push-state state))
          (yaml-n)
          (res
-          (pcase state
+          (yaml--grammar-case state
             ('c-flow-sequence
              (let ((n (nth 0 args))
                    (c (nth 1 args)))

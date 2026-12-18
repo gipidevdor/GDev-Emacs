@@ -46,7 +46,7 @@
 (declare-function gdev-github-run-watch "config" ())
 (declare-function gdev-github-release-create "config" ())
 (declare-function gdev-github-auth-login "config" ())
-(declare-function gdev-project-root "gdev-lib" (&optional directory))
+(declare-function gdev-git-root "gdev-commands" ())
 
 ;;;; Stati
 
@@ -412,9 +412,27 @@ comparirebbe ^M a ogni riga."
                 "\n")))
     (insert "\n")))
 
+(defun gdev-github-view--insert-actions (group actions &optional width)
+  "Inserisci ACTIONS in WIDTH e identifica ciascun pulsante nel suo GROUP.
+Il codice dell’icona è univoco nella barra e rimane stabile quando
+cambiano il conteggio, l’etichetta o la funzione anonima del pulsante."
+  (let ((pos (point)))
+    (gdev-ui-insert-actions actions width)
+    (dolist (action actions)
+      (when-let* ((button (next-button pos t)))
+        (button-put button 'gdev-github-control (cons group (car action)))
+        (setq pos (button-end button))))))
+
+(defun gdev-github-view--restore-control (control)
+  "Riporta il fuoco su CONTROL se esiste ancora dopo il ridisegno."
+  (when-let* ((control)
+              (match (text-property-search-forward 'gdev-github-control control t)))
+    (goto-char (prop-match-beginning match))))
+
 (defun gdev-github-view--insert-sections (width)
   "Inserisce il selettore delle sezioni entro WIDTH pixel."
-  (gdev-ui-insert-actions
+  (gdev-github-view--insert-actions
+   'sections
    (seq-map-indexed
     (lambda (section index)
       (let* ((key (car section))
@@ -436,7 +454,8 @@ comparirebbe ^M a ogni riga."
          (create (gdev-github-view--section key :create))
          (filter (gdev-github-view--section key :filter))
          (search (gdev-github-view--section key :search)))
-    (gdev-ui-insert-actions
+    (gdev-github-view--insert-actions
+     'toolbar
      (append
       (when create (list (append create '(:primary t :help "Crea una voce nella sezione · c"))))
       (list (list "refresh" "↻" "Aggiorna" #'gdev-github-view-refresh :help "Chiedi di nuovo i dati · g"))
@@ -463,7 +482,7 @@ comparirebbe ^M a ogni riga."
     (insert (propertize text 'face 'gdev-ui-secondary) "\n"))
   (when actions
     (insert "\n")
-    (gdev-ui-insert-actions actions)))
+    (gdev-github-view--insert-actions 'state actions)))
 
 (defun gdev-github-view--insert-item (item width)
   "Inserisce la voce ITEM su due righe larghe WIDTH pixel."
@@ -544,6 +563,7 @@ comparirebbe ^M a ogni riga."
 (defun gdev-github-view--render ()
   "Ridisegna la panoramica conservando la voce selezionata."
   (let* ((selected (get-text-property (point) 'gdev-github-item))
+         (control (get-text-property (point) 'gdev-github-control))
          (index (gdev-github-view--item-index))
          (starts (gdev-ui-window-starts))
          (width (gdev-github-view--width))
@@ -555,7 +575,8 @@ comparirebbe ^M a ogni riga."
     (gdev-github-view--insert-toolbar width)
     (gdev-github-view--insert-items width)
     (goto-char (point-min))
-    (cond ((and selected
+    (cond (control (gdev-github-view--restore-control control))
+          ((and selected
                 (when-let* ((match (text-property-search-forward 'gdev-github-item selected t)))
                   (goto-char (prop-match-beginning match)))))
           (index (gdev-github-view--goto-index index)))
@@ -785,7 +806,7 @@ comparirebbe ^M a ogni riga."
 (defun gdev-github-overview (&optional root)
   "Apre la panoramica di HitHub dell'archivio in ROOT o del progetto."
   (interactive)
-  (let* ((root (file-name-as-directory (expand-file-name (or root (gdev-project-root)))))
+  (let* ((root (file-name-as-directory (expand-file-name (or root (gdev-git-root)))))
          (name (format "*HitHub · %s*" (abbreviate-file-name root)))
          (buffer (get-buffer name))
          (fresh (not buffer)))
@@ -892,6 +913,7 @@ comparirebbe ^M a ogni riga."
   (pcase-let* ((`(,_root ,kind ,number) gdev-github-topic--target)
                (inhibit-read-only t)
                (position (point))
+               (control (get-text-property (point) 'gdev-github-control))
                (starts (gdev-ui-window-starts))
                (width (gdev-github-view--width)))
     (erase-buffer)
@@ -944,7 +966,7 @@ comparirebbe ^M a ogni riga."
                                     (or (gdev-github-view--age (alist-get 'updatedAt data)) ""))
                             'face 'gdev-ui-secondary)
                 "\n\n")
-        (gdev-ui-insert-actions (gdev-github-topic--actions kind number) width)
+        (gdev-github-view--insert-actions 'topic (gdev-github-topic--actions kind number) width)
         (insert "\n")
         (when (eq kind 'pull)
           (gdev-github-topic--insert-field
@@ -975,7 +997,8 @@ comparirebbe ^M a ogni riga."
                   "\n")
           (dolist (entry entries)
             (gdev-github-topic--insert-entry (nth 1 entry) (nth 2 entry) (nth 3 entry)))))))
-    (goto-char (min position (point-max)))
+    (goto-char (if control (point-min) (min position (point-max))))
+    (gdev-github-view--restore-control control)
     (gdev-ui-restore-windows starts)))
 
 (defun gdev-github-topic--act (action)

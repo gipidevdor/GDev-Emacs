@@ -197,7 +197,7 @@ Ogni regola nasce da un difetto corretto e vale per tutta la sua classe.
   prefisso dei suoi comandi con `gdev-keys-register-commands`, insieme alle
   etichette dei comandi che compaiono senza descrizione. which-key e i menu
   ricavati dalle mappe dei tasti mostrano quelle etichette, oppure il nome
-  GDev seguito dal resto del nome, come «Hit · log buffer file». Il nome
+  GDev seguito dal resto del nome per le estensioni prive di etichetta. Il nome
   originale del fork non compare. Con `:alias`, `M-x` e `M-X` offrono i
   comandi con il nome GDev, per esempio `hit-commit` al posto di
   `magit-commit`. I nomi originali e quelli obsoleti escono dai candidati ma

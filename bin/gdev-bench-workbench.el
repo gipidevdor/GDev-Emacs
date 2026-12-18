@@ -71,9 +71,15 @@
           (unless (and server (eglot-managed-p)) (error "clangd non ha preso in carico il documento"))
           (goto-char (point-min))
           (search-forward "/*")
-          (gdev-bench--measure (format "Inserimento con clangd · %s" major-mode) 16 #'gdev-bench--type))
+          (prog1 (gdev-bench--measure (format "Inserimento con clangd · %s" major-mode)
+                                      16 #'gdev-bench--type)
+            ;; Fuori dalla misura sincronizza il testo e attendi l'analisi.
+            ;; Altrimenti la prima modifica arriva a clangd insieme a shutdown.
+            (eglot--request server :textDocument/documentSymbol
+                            (list :textDocument (eglot--TextDocumentIdentifier))
+                            :timeout 5)))
       (set-buffer-modified-p nil)
-      (when (and server (jsonrpc-running-p server)) (eglot-shutdown server)))))
+      (when (and server (jsonrpc-running-p server)) (eglot-shutdown server nil 3)))))
 
 (defun gdev-bench--activity (view)
   (gdev-activity-select view)

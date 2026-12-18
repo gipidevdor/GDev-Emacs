@@ -164,9 +164,11 @@ contesto (point, selection o view) e il prefisso da passare al comando.")
      ["Problema precedente" (gdev-checkers-previous previous-line) (tabulated-list-get-id)]
      ["Problema successivo" (gdev-checkers-next next-line) (tabulated-list-get-id)]
      ["Problemi del documento" gdev-checkers-document-problems
-      (derived-mode-p 'flymake-project-diagnostics-mode) (:target view)]
+      (and (derived-mode-p 'flymake-project-diagnostics-mode)
+           (gdev-menu-command-available-p 'gdev-checkers-document-problems)) (:target view)]
      ["Problemi del progetto" gdev-checkers-project-problems
-      (derived-mode-p 'flymake-diagnostics-buffer-mode) (:target view)]
+      (and (derived-mode-p 'flymake-diagnostics-buffer-mode)
+           (gdev-menu-command-available-p 'gdev-checkers-project-problems)) (:target view)]
      ["Mostra solo gli errori" gdev-checkers-toggle-errors
       (not (bound-and-true-p gdev-checkers-errors-only)) (:target view)]
      ["Mostra tutte le segnalazioni" gdev-checkers-toggle-errors

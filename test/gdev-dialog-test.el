@@ -58,4 +58,22 @@
     (should (equal (gdev-dialog--yes-or-no #'identity "Really restart Emacs? ")
                    "Riavviare GDev-Emacs? "))))
 
+(ert-deftest gdev-test-dialog-file-prompts-reach-minibuffer-in-italian ()
+  "Anche il selettore da tastiera riceve la domanda in italiano."
+  (require 'gdev-dialog)
+  (let* ((file (expand-file-name "Find file: elenco.txt" temporary-file-directory))
+         (custom (propertize "Percorso privato: " 'help-echo "Un file"))
+         seen
+         (read-file-name-function
+          (lambda (prompt &rest arguments) (push (cons prompt arguments) seen) file)))
+    (should (equal (car (find-file-read-args "Find file: " t)) file))
+    (should (equal (caar seen) "Apri file: "))
+    (should (equal (nth 2 (car seen)) default-directory))
+    (should (eq (nth 3 (car seen)) t))
+    (should (equal (read-file-name "Write file: " nil file) file))
+    (should (equal (caar seen) "Salva con nome: "))
+    (should (equal (nth 2 (car seen)) file))
+    (should (equal (read-file-name custom) file))
+    (should (eq custom (caar seen)))))
+
 ;;; gdev-dialog-test.el ends here

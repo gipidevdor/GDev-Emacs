@@ -86,7 +86,7 @@ registrato TIPO convalida le proprietà quando ricrea lo strumento."
   "Restituisci le scelte di profilo locali presenti in ENTRIES."
   (cl-loop for entry in entries
            when (and (consp entry) (gdev-workspaces--local-path (car entry))
-                     (stringp (cdr entry)))
+                     (or (stringp (cdr entry)) (eq (cdr entry) :automatic)))
            collect (cons (file-name-as-directory (car entry)) (cdr entry))))
 
 (defun gdev-workspaces--position (value)
@@ -269,7 +269,8 @@ e chiave."
   "Identifica testo e metadati da conservare per KEY nel BUFFER."
   (with-current-buffer buffer
     (list key (buffer-chars-modified-tick) (buffer-name) major-mode default-directory
-          buffer-file-name (visited-file-modtime) enable-multibyte-characters)))
+          buffer-file-name (visited-file-modtime) (gdev-drafts--base-hash)
+          enable-multibyte-characters)))
 
 (defun gdev-workspaces--interrupted-file (file)
   "File in cui si conserva la sessione di FILE non ripresa."
@@ -385,13 +386,15 @@ digitazione il salvataggio attende, se Emacs è già inattivo parte subito."
          (revisions (make-hash-table :test #'eq))
          (session (gdev-workspaces--session
                    (tab-bar-tabs) drafts (lambda (buffer key) (cons key buffer))))
-         (signature (cons (mapcar (pcase-lambda (`(,buffer . ,key))
+         ;; Solo le bozze riferite dagli spazi di questa finestra fanno
+         ;; parte della sessione. Le altre non devono provocare scritture.
+         (signature (cons (mapcar (pcase-lambda (`(,key . ,buffer))
                                    (cons buffer (puthash buffer
                                                          (gdev-workspaces--draft-revision buffer key)
                                                          revisions)))
-                                 drafts)
+                                 (plist-get session :drafts))
                           (gdev-workspaces--checkpoint-metadata session))))
-    (when (and (or drafts gdev-workspaces--session-active
+    (when (and (or gdev-workspaces--session-active
                    (gdev-workspaces--session-populated-p session))
                (or (not (equal signature gdev-workspaces--checkpoint-signature))
                    (not (equal file gdev-workspaces--checkpoint-file))))
@@ -412,7 +415,7 @@ Le bozze si includono quando `gdev-drafts-hot-exit' è attivo."
     (when (or (not on-exit) gdev-workspaces--session-active populated)
       (gdev-workspaces--write session drafts))))
 
-(defun gdev-workspaces--link-drafts (records buffers &optional restored)
+(defun gdev-workspaces--link-tabs (records buffers &optional restored)
   "Collega le schede ai RECORDS della generazione SQLite confermata.
 BUFFERS associa le chiavi delle bozze ai documenti vivi. RESTORED indica
 il numero di scheda di ciascun record se l'ordine è diverso da quello salvato."
@@ -420,7 +423,7 @@ il numero di scheda di ciascun record se l'ordine è diverso da quello salvato."
     (cl-loop for record in records for position from 0
              for index = (if restored (1- (pop restored)) position)
              for opened = (cl-loop for key in (plist-get record :files)
-                                   for buffer = (gethash key buffers)
+                                   for buffer = (and buffers (gethash key buffers))
                                    when buffer collect (cons key buffer))
              do (gdev-workspace-state-set
                  'gdev-workspaces-restored-drafts
@@ -429,6 +432,14 @@ il numero di scheda di ciascun record se l'ordine è diverso da quello salvato."
                  (cons gdev-workspaces--generation (cons position opened))
                  (aref tabs index)))))
 
+(defun gdev-workspaces--set-generation (file id)
+  "Allinea la cache alla generazione ID appena confermata in FILE.
+Il salvataggio periodico la ripopola solo al termine della propria scrittura."
+  (setq gdev-workspaces--generation (cons file id)
+        gdev-workspaces--checkpoint-signature nil
+        gdev-workspaces--checkpoint-file nil
+        gdev-workspaces--checkpoint-cache nil))
+
 (defun gdev-workspaces--write (session &optional drafts)
   "Sostituisci il salvataggio con SESSION e collega i buffer di DRAFTS."
   (unless (gdev-session-db-exists-p)
@@ -436,12 +447,11 @@ il numero di scheda di ciascun record se l'ordine è diverso da quello salvato."
   (let* ((file (gdev-state-db-file))
          (expected (and (equal file (car gdev-workspaces--generation)) (cdr gdev-workspaces--generation)))
          (id (gdev-session-db-save session "corrente" (not gdev-workspaces--session-active) expected)))
-    (setq gdev-workspaces--generation (cons file id))
-    (when drafts
-      (gdev-workspaces--link-drafts
-       (plist-get session :tabs)
-       (gdev-workspaces--index-drafts
-        (mapcar (pcase-lambda (`(,buffer . ,key)) (cons key buffer)) drafts) #'equal))))
+    (gdev-workspaces--set-generation file id)
+    (gdev-workspaces--link-tabs
+     (plist-get session :tabs)
+     (gdev-workspaces--index-drafts
+      (mapcar (pcase-lambda (`(,buffer . ,key)) (cons key buffer)) drafts) #'equal)))
   (setq gdev-workspaces--session-active t))
 
 (defun gdev-workspaces-quit (restart)
@@ -555,7 +565,7 @@ Con ONLY-FILE legge quel file e nessun altro."
         (source (gdev-workspaces--read-file source))
         (t (or (gdev-session-db-read "corrente") (gdev-workspaces--read-file)))))
 
-(cl-defstruct gdev-workspaces--restore-transaction existing opened changes)
+(cl-defstruct gdev-workspaces--restore-transaction existing opened changes drafts)
 
 (defun gdev-workspaces--remember-restore-buffer (transaction buffer)
   "Registra BUFFER se è stato creato durante TRANSACTION."
@@ -609,12 +619,14 @@ Con ONLY-FILE legge quel file e nessun altro."
 RECOVERED conserva i buffer aperti, DECODED le bozze binarie e TRANSACTION
 le modifiche da annullare in caso di errore."
   (or (gethash key recovered)
-      (puthash key (gdev-drafts--restore
-                    draft (and decoded (gethash key decoded))
-                    (when transaction
-                      (lambda (buffer)
-                        (gdev-workspaces--track-restored-buffer transaction buffer))))
-               recovered)))
+      (let ((buffer (gdev-drafts--restore
+                     draft (and decoded (gethash key decoded))
+                     (when transaction
+                       (lambda (buffer)
+                         (gdev-workspaces--track-restored-buffer transaction buffer))))))
+        (when transaction
+          (push (cons buffer draft) (gdev-workspaces--restore-transaction-drafts transaction)))
+        (puthash key buffer recovered))))
 
 (defun gdev-workspaces--restore-tab (record draft-index recovered &optional decoded transaction)
   "Ripristina RECORD usando DRAFT-INDEX e riutilizzando i buffer RECOVERED.
@@ -703,7 +715,9 @@ TABS è l'elenco delle schede prima dell'operazione."
         (progn
           (funcall apply-session transaction)
           (accept-change-group (gdev-workspaces--restore-transaction-changes transaction))
-          (setq committed t))
+          (setq committed t)
+          (pcase-dolist (`(,buffer . ,draft) (gdev-workspaces--restore-transaction-drafts transaction))
+            (gdev-drafts--protect-restored buffer draft)))
       (unless committed
         (let ((inhibit-quit t))
           (dolist (change (gdev-workspaces--restore-transaction-changes transaction))
@@ -731,14 +745,13 @@ TABS è l'elenco delle schede prima dell'operazione."
                 (with-current-buffer buffer (set-buffer-modified-p nil))
                 (kill-buffer buffer)))))))))
 
-(defun gdev-workspaces--restored-name (record existing draft-index &optional claimed)
+(defun gdev-workspaces--restored-name (record existing draft-index)
   "Scegli un nome libero se una scheda omonima nasconderebbe RECORD.
-EXISTING elenca i nomi occupati e DRAFT-INDEX associa i percorsi alle bozze.
-CLAIMED indica che la scheda omonima appartiene a un altro record."
+EXISTING elenca i nomi occupati e DRAFT-INDEX associa i percorsi alle bozze."
   (let* ((name (plist-get record :name))
          (draft (and draft-index
                      (seq-some (lambda (path) (gethash path draft-index)) (plist-get record :files)))))
-    (if (and (or draft claimed) (member name existing))
+    (if (member name existing)
         (cl-loop for n from 1
                  for candidate = (cond ((not draft) (format "%s (%d)" name (1+ n)))
                                        ((= n 1) (concat name " (bozze)"))
@@ -768,24 +781,35 @@ modifiche ai documenti ancora in uso restano intatte."
                        (when (buffer-live-p buffer) (puthash key buffer recovered)))
                      (cons (cadr origin) index))))
 
-(defun gdev-workspaces--reopen-drafts (index tab draft-index recovered decoded transaction)
-  "Riprendi solo le bozze chiuse della scheda TAB alla posizione INDEX.
+(defun gdev-workspaces--reopen-documents (index tab record draft-index recovered decoded transaction)
+  "Riprendi i documenti di RECORD chiusi nella scheda TAB alla posizione INDEX.
 Usa DRAFT-INDEX, RECOVERED, DECODED e TRANSACTION come per una scheda nuova.
 Conserva i riquadri e gli altri documenti dello spazio già aperto."
   (let* ((origin (gdev-workspace-state-read 'gdev-workspaces-restored-drafts tab))
          (missing (cl-loop for (key . buffer) in (cddr origin)
-                           unless (buffer-live-p buffer) collect key)))
-    (when missing
+                           unless (buffer-live-p buffer) collect key))
+         (files (cl-loop for path in (plist-get record :files)
+                         when (and (gdev-workspaces--local-path path)
+                                   (not (and draft-index (gethash path draft-index)))
+                                   (not (find-buffer-visiting path)) (file-regular-p path))
+                         collect path)))
+    (when (or missing files)
       (tab-bar-select-tab (1+ index))
       (let ((editor (gdev-layout-editor))
-            (buffers (cl-loop for key in missing
-                              collect (gdev-workspaces--restore-draft
-                                       key (gethash key draft-index) recovered decoded transaction))))
-        (set-frame-parameter nil 'buffer-list
-                             (append (frame-parameter nil 'buffer-list) buffers))
-        (when (with-current-buffer (window-buffer editor)
-                (derived-mode-p 'gdev-layout-empty-mode 'gdev-dashboard-mode))
-          (set-window-buffer editor (car buffers)))))))
+            (buffers (append
+                      (cl-loop for key in missing
+                               collect (gdev-workspaces--restore-draft
+                                        key (gethash key draft-index) recovered decoded transaction))
+                      (cl-loop for file in files
+                               for buffer = (with-demoted-errors "Documento della sessione: %S"
+                                              (gdev-workspaces--visit-restored-file file transaction))
+                               when buffer collect buffer))))
+        (when buffers
+          (set-frame-parameter nil 'buffer-list
+                               (append (frame-parameter nil 'buffer-list) buffers))
+          (when (with-current-buffer (window-buffer editor)
+                  (derived-mode-p 'gdev-layout-empty-mode 'gdev-dashboard-mode))
+            (set-window-buffer editor (car buffers))))))))
 
 (defun gdev-workspaces-restore (&optional file)
   "Riprende la sessione lasciando intatti gli spazi di lavoro già in uso.
@@ -800,12 +824,11 @@ Con FILE legge quel salvataggio al posto di quello corrente."
          (decoded (gdev-drafts--decode-binary-records drafts))
          (recovered (make-hash-table :test #'equal))
          (tabs (tab-bar-tabs))
-         (generation (and draft-index (plist-get session :generazione)
+         (generation (and (plist-get session :generazione)
                           (cons (gdev-state-db-file) (plist-get session :generazione))))
          (resumed (and generation (gdev-workspaces--resumed-tabs tabs generation recovered)))
          (reuse (and (not resumed) (gdev-workspaces--initial-tab-p tabs)))
-         (existing (and (not reuse) (mapcar (lambda (tab) (alist-get 'name (cdr tab))) tabs)))
-         (reserved (copy-sequence existing))
+         (reserved (and (not reuse) (mapcar (lambda (tab) (alist-get 'name (cdr tab))) tabs)))
          (count (length tabs))
          (active (plist-get session :active))
          (gdev-layout--displaying t)
@@ -815,37 +838,31 @@ Con FILE legge quel salvataggio al posto di quello corrente."
     (gdev-workspaces--apply-session
      tabs
      (lambda (transaction)
-       ;; Riserva prima tutte le corrispondenze certe, anche quelle
-       ;; successive al record che verrebbe altrimenti scelto per nome.
-       (dolist (entry resumed) (setcar (nthcdr (cdr entry) existing) nil))
+       ;; Generazione e posizione salvata identificano uno spazio anche
+       ;; quando non ha bozze oppure è stato rinominato.
        (cl-loop for record in records for position from 0 do
-         (let* ((name (gdev-workspaces--restored-name
-                       record reserved draft-index
-                       (and resumed (not (member (plist-get record :name) existing)))))
-                (record (if (equal name (plist-get record :name))
-                            record
-                          (plist-put (copy-sequence record) :name name)))
-                (matched (alist-get position resumed))
-                (index (or matched (seq-position existing name))))
-           (cond (index
-                  (when matched
-                    (gdev-workspaces--reopen-drafts
-                     index (nth index tabs) draft-index recovered decoded transaction))
-                  (setcar (nthcdr index existing) nil))
-                 (t
-                  (if reuse
-                      (progn
-                        (setq reuse nil index 0)
-                        (let ((ignore-window-parameters t))
-                          (delete-other-windows (gdev-layout-editor)))
-                        (tab-bar-tabs-set nil))
-                    (tab-bar-new-tab-to -1)
-                    (setq index count count (1+ count)))
-                  (push name reserved)
-                  (gdev-workspaces--restore-tab record draft-index recovered decoded transaction)))
+         (let ((index (alist-get position resumed)))
+           (if index
+               (gdev-workspaces--reopen-documents
+                index (nth index tabs) record draft-index recovered decoded transaction)
+             (if reuse
+                 (progn
+                   (setq reuse nil index 0)
+                   (let ((ignore-window-parameters t))
+                     (delete-other-windows (gdev-layout-editor)))
+                   (tab-bar-tabs-set nil))
+               (tab-bar-new-tab-to -1)
+               (setq index count count (1+ count)))
+             (let ((name (gdev-workspaces--restored-name record reserved draft-index)))
+               (push name reserved)
+               (gdev-workspaces--restore-tab (plist-put (copy-sequence record) :name name)
+                                             draft-index recovered decoded transaction)))
            (push (1+ index) restored)))
        (setq restored (nreverse restored))
        (tab-bar-select-tab (or (and (natnump active) (nth active restored)) (car restored)))
+       ;; La sostituzione del contenuto di una finestra senza geometria
+       ;; salvata lascia il buffer corrente sulla schermata iniziale.
+       (select-window (selected-window) 'norecord)
        (let ((id (cond ((plist-get session :generazione) (gdev-session-db-resume session (integerp file)))
                        ((not file)
                         (gdev-state-db-with (db t)
@@ -854,8 +871,8 @@ Con FILE legge quel salvataggio al posto di quello corrente."
                        ((member file (gdev-workspaces--interrupted-files))
                         (gdev-session-db-save session "corrente" t)))))
          (when id
-           (setq gdev-workspaces--generation (cons (gdev-state-db-file) id))
-           (when draft-index (gdev-workspaces--link-drafts records recovered restored))))))
+           (gdev-workspaces--set-generation (gdev-state-db-file) id)
+           (gdev-workspaces--link-tabs records recovered restored)))))
     (when (plist-get session :generazione) (gdev-scoped-options-update-buffers))
     (setq gdev-workspaces--session-active t)
     (message "Sessione ripresa")))

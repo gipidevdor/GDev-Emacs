@@ -264,7 +264,8 @@ ricerca in una lista; l'installazione avviene solo se il pacchetto manca."
 ;;;; Caricamento
 
 (defvar gdev-module-load-times nil
-  "((CATEGORY MODULE) . SECONDS) per modulo caricato, il più lento in fondo.")
+  "Tempi ((CATEGORY MODULE) . SECONDS) anche per i tentativi falliti.
+Per conoscere l'esito consulta `gdev-module-status'.")
 
 (defvar gdev-after-init-hook nil
   "Gancio (hook) eseguito dopo i moduli e il config.el privato.")
@@ -314,7 +315,9 @@ ricerca in una lista; l'installazione avviene solo se il pacchetto manca."
       (let (extra)
         (pcase-dolist (`(,key . ,choice) overrides)
           (pcase-let* ((`(,category ,module) (mapcar #'intern (split-string key "/")))
-                       (old (gdev-module--declaration category module)))
+                       ;; Le concessioni di un documento scadono alla chiusura.
+                       ;; Non modificare la loro chiave né contarle nel profilo.
+                       (old (gdev-module--configured-declaration category module)))
             (cond ((eq choice 'disattivato) (setq gdev-modules (delq old gdev-modules)))
                   (old (setcdr (cdr old) (cdr choice)))
                   ((and (eq (car-safe choice) 'attivo) (memq category gdev-module-categories)
@@ -371,7 +374,7 @@ Salva le aggiunte insieme per il prossimo avvio e restituisci i loro nomi."
                          (list (gdev-state-db--scope db "moduli" "") name))))
       ("Disattiva" (gdev-state-db-set "moduli" "" name 'disattivato))
       ("Attiva con opzioni"
-       (let* ((entry (apply #'gdev-module--declaration (mapcar #'intern (split-string name "/"))))
+       (let* ((entry (apply #'gdev-module--configured-declaration (mapcar #'intern (split-string name "/"))))
               (flags (if (consp saved) (cdr saved) (cddr entry)))
               (text (read-string "Opzioni separate da spazi: " (mapconcat #'symbol-name flags " "))))
          (gdev-state-db-set "moduli" "" name (cons 'attivo (mapcar #'intern (split-string text nil t)))))))

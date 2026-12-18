@@ -72,10 +72,17 @@ Usa deno.json solo per i casi TypeScript senza WITHOUT-MANIFEST."
             ;; chiusura del canale impedisca a JSON-RPC di rispondere.
             (let ((deadline (+ (float-time) 0.5)))
               (while (and (< (float-time) deadline) (accept-process-output nil 0.05))))
-            ;; Eglot 30 invia shutdown con params:null, rifiutato da Deno.
-            (condition-case nil
-                (eglot-shutdown server nil 1)
-              (jsonrpc-error (when (jsonrpc-running-p server) (jsonrpc-shutdown server))))
+            ;; Eglot 30 sincronizza le modifiche locali prima di ogni
+            ;; richiesta, compresa la chiusura. Serve il documento gestito,
+            ;; non il buffer di ERT che ha richiamato la prova.
+            (if (buffer-live-p buffer)
+                (with-current-buffer buffer
+                  (condition-case nil
+                      (eglot-shutdown server nil 1)
+                    ;; Deno può rifiutare shutdown con params:null.
+                    (jsonrpc-error
+                     (when (jsonrpc-running-p server) (jsonrpc-shutdown server)))))
+              (jsonrpc-shutdown server))
             (should-not (jsonrpc-running-p server)))
         (unwind-protect
             (when (buffer-live-p buffer)

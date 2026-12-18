@@ -105,6 +105,9 @@ dei comandi contengono programma e argomenti separati. I profili personali
 in `gdev-launch-profiles` prevalgono su quelli condivisi; seguono i profili
 nativi e il riconoscimento del motore. Un solo profilo diventa predefinito;
 con più profili senza `:default`, la prima operazione chiede la scelta.
+Una scelta esplicita di **Automatico** prevale sul profilo predefinito
+del progetto. Per ogni fase dichiarata il pannello considera la cartella
+`:cwd` e il `PATH` risultante da `:env` anche nella ricerca del programma.
 Ogni azione rilegge la dichiarazione: un file errato invalida la copia
 precedente e segnala il percorso, senza eseguire un vecchio comando.
 
